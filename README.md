@@ -6,7 +6,7 @@
 
 Your browser fetches on one connection and gives up when it drops. IDM-lite splits the file across many connections, reconnects the ones that die, and hands you the finished thing.
 
-[![Download](https://img.shields.io/badge/Download-v1.0.6-ff7a1a?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/tovaisme/idm-lite/releases/latest)
+[![Download](https://img.shields.io/badge/Download-v1.0.7-ff7a1a?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/tovaisme/idm-lite/releases/latest)
 [![License](https://img.shields.io/badge/License-MIT-5aa469?style=for-the-badge)](LICENSE)
 [![Size](https://img.shields.io/badge/Single%20exe-1.9%20MB-444?style=for-the-badge)](https://github.com/tovaisme/idm-lite/releases/latest)
 [![Rust](https://img.shields.io/badge/Built%20with-Rust-d2544b?style=for-the-badge&logo=rust&logoColor=white)](https://www.rust-lang.org)
@@ -31,21 +31,21 @@ A browser extension watches your downloads. The moment one starts, it hands the 
 
 ## The window
 
-If you have used Internet Download Manager you already know where everything is: a row of big icon buttons along the top, categories down the left, and one line per file. It is drawn in IDM-lite's own dark and orange rather than copied.
+If you have used Internet Download Manager you already know where everything is: a row of big icon buttons along the top, categories down the left, and one line per file. It is drawn in IDM-lite's own graphite and orange rather than copied, and the orange is kept for what matters: the connection lanes of a running download, the selection and Add URL.
 
-* **Toolbar**: Add URL, Resume, Stop, Stop All, Delete, Delete Completed, Options and the download folder. Ctrl+N adds a link, Delete removes the selection, Ctrl+A selects everything in view.
-* **Categories**: All Downloads, split by file type into Compressed, Documents, Music, Programs and Video, plus Unfinished and Finished. Each shows how many it holds.
-* **The list**: File Name, Size, Status, Time left, Transfer rate and Added. Click a heading to sort by it, click again to flip it. While a file downloads, its status bar shows every connection where it is in the file.
+* **Toolbar**: Add URL, Resume, Stop, Stop all, Delete, Delete completed, Options and the download folder. Ctrl+N adds a link, Delete removes the selection, Ctrl+A selects everything in view.
+* **Categories**: All downloads, split by file type into Compressed, Documents, Music, Programs and Video, plus Unfinished and Finished. Each shows how many it holds.
+* **The list**: File name, Size, Status, Time left, Speed and Added. Click a heading to sort by it, click again to flip it. While a file downloads, its status bar shows every connection where it is in the file.
 * **Search** filters the list by name or link as you type. A failed download says why on the line under its name.
 
 ## Install
 
 | You have | Take | Installs to |
 |---|---|---|
-| Windows 10 or 11 | `IDM-lite-Setup-1.0.6.exe` | `%LOCALAPPDATA%\Programs\IDM-lite` |
-| macOS 10.15+ | `IDM-lite-1.0.6.dmg`, drag to Applications | `/Applications` |
-| Debian, Ubuntu, Mint | `idm-lite_1.0.6_amd64.deb` via `sudo apt install ./...` | `/usr/bin`, `/usr/share/idm-lite` |
-| Any other Linux | `idm-lite-1.0.6-linux-x86_64.tar.gz`, run `install.sh` | `~/.local` |
+| Windows 10 or 11 | `IDM-lite-Setup-1.0.7.exe` | `%LOCALAPPDATA%\Programs\IDM-lite` |
+| macOS 10.15+ | `IDM-lite-1.0.7.dmg`, drag to Applications | `/Applications` |
+| Debian, Ubuntu, Mint | `idm-lite_1.0.7_amd64.deb` via `sudo apt install ./...` | `/usr/bin`, `/usr/share/idm-lite` |
+| Any other Linux | `idm-lite-1.0.7-linux-x86_64.tar.gz`, run `install.sh` | `~/.local` |
 
 All from **[the latest release](https://github.com/tovaisme/idm-lite/releases/latest)**. No admin rights anywhere: the Windows installer and the Linux tarball install for your user only.
 
