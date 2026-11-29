@@ -284,22 +284,29 @@ pub struct App {
 
 impl App {
     pub fn new() -> Arc<App> {
-        let config = Config::load();
-        let app = Arc::new(App {
-            jobs: Mutex::new(Vec::new()),
-            config: Mutex::new(config.clone()),
-            queue: Arc::new(Queue::new()),
-            inbox: Mutex::new(Vec::new()),
-            taken_paths: Mutex::new(HashSet::new()),
-            next_id: AtomicU64::new(1),
-        });
-        for _ in 0..config.parallel {
+        let app = App::idle();
+        for _ in 0..app.config.lock().unwrap().parallel {
             let worker = app.clone();
             std::thread::spawn(move || loop {
                 let id = worker.queue.pop();
                 worker.run_job(id);
             });
         }
+        app
+    }
+
+    /// The app's state with nobody working the queue. Tests that look at job
+    /// bookkeeping use this, so a worker cannot change a status mid-assertion.
+    fn idle() -> Arc<App> {
+        let config = Config::load();
+        let app = Arc::new(App {
+            jobs: Mutex::new(Vec::new()),
+            config: Mutex::new(config),
+            queue: Arc::new(Queue::new()),
+            inbox: Mutex::new(Vec::new()),
+            taken_paths: Mutex::new(HashSet::new()),
+            next_id: AtomicU64::new(1),
+        });
         app.restore();
         app
     }
@@ -1162,7 +1169,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         std::env::set_var("IDMLITE_DATA", &dir);
 
-        let app = App::new();
+        let app = App::idle();
         let keep = app.add("http://h/live.bin", vec![], "live.bin").unwrap();
         let gone = app.add("http://h/old.bin", vec![], "old.bin").unwrap();
         let failed = app.add("http://h/bad.bin", vec![], "bad.bin").unwrap();
