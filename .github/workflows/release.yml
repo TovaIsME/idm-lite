@@ -4,7 +4,7 @@ name: release
 # to the release. Nothing cross-compiles: the Windows installer is built by
 # Windows, the .app by macOS, the .deb by Linux.
 #
-#   git tag v1.0.8 && git push origin v1.0.8
+#   git tag v1.0.9 && git push origin v1.0.9
 
 on:
   push:

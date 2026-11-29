@@ -616,7 +616,7 @@ fn handle_capture(
     if let Ok(reader) = stream.try_clone() {
         let _ = reader.take(1 << 18).read_to_end(&mut buf);
     }
-    let msg: IpcMessage = match serde_json::from_slice(&buf) {
+    let mut msg: IpcMessage = match serde_json::from_slice(&buf) {
         Ok(m) => m,
         Err(_) => return,
     };
@@ -630,11 +630,17 @@ fn handle_capture(
     // leaves the file with the browser -- which can clear a check we
     // cannot -- instead of losing it to an error row here.
     if !msg.job.url.is_empty() {
-        if let Err(why) = download::can_fetch(&msg.job.url, &msg.job.headers()) {
-            // the reason travels back to the extension, which shows it: this
-            // process has no console for an eprintln to land in
-            refuse(&mut stream, &why);
-            return;
+        match download::can_fetch(&msg.job.url, &msg.job.headers()) {
+            Ok(None) => {}
+            // the host only serves us under our own name: the whole download
+            // uses it, never switching partway through
+            Ok(Some(own)) => msg.job.ua = own.to_string(),
+            Err(why) => {
+                // the reason travels back to the extension, which shows it:
+                // this process has no console for an eprintln to land in
+                refuse(&mut stream, &why);
+                return;
+            }
         }
     }
     if !burst_ok(&mut window.lock().unwrap(), Instant::now(), CAPTURES_PER_MINUTE) {

@@ -29,6 +29,8 @@ const MIN_SPLIT: u64 = 1 << 20; // below this one connection is plenty
 // this low is the point -- a high floor leaves a straggler holding megabytes
 // while other connections sit idle.
 const MIN_STEAL: u64 = 512 << 10;
+/// The shortest pause after a "busy" answer, even when the server says 0.
+const BUSY_FLOOR: Duration = Duration::from_millis(50);
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Status {
@@ -177,25 +179,7 @@ fn agent() -> ureq::Agent {
 }
 
 /// How the app introduces itself to a host that will not take a browser's name.
-const OWN_UA: &str = concat!("IDM-lite/", env!("CARGO_PKG_VERSION"));
-
-/// Hosts that hung up on us for claiming to be a browser.
-///
-/// We forward the browser's User-Agent so a capture looks like the click that
-/// made it. Some hosts check it against the TLS handshake, see that ours is
-/// not Chrome's, and drop the connection before answering -- every download
-/// from them was refused and left in the browser. Under our own name they
-/// serve the file. Remembered per host, so a download's many slices do not
-/// each pay for a failed handshake first.
-/// ponytail: lives for the process; a restart re-learns it with one retry.
-static OWN_NAME_ONLY: Mutex<Vec<String>> = Mutex::new(Vec::new());
-
-fn host_of(url: &str) -> String {
-    url.parse::<ureq::http::Uri>()
-        .ok()
-        .and_then(|u| u.host().map(str::to_ascii_lowercase))
-        .unwrap_or_default()
-}
+pub const OWN_UA: &str = concat!("IDM-lite/", env!("CARGO_PKG_VERSION"));
 
 fn get(
     ag: &ureq::Agent,
@@ -203,41 +187,31 @@ fn get(
     headers: &[(String, String)],
     range: Option<(u64, Option<u64>)>,
 ) -> Result<ureq::http::Response<ureq::Body>, String> {
-    let send = |own_name: bool| {
-        let mut req = ag.get(url);
-        for (k, v) in headers {
-            let v = if own_name && k.eq_ignore_ascii_case("user-agent") { OWN_UA } else { v.as_str() };
-            req = req.header(k.as_str(), v);
-        }
-        if let Some((lo, hi)) = range {
-            let spec = match hi {
-                Some(h) => format!("bytes={}-{}", lo, h),
-                None => format!("bytes={}-", lo),
-            };
-            req = req.header("Range", spec.as_str());
-        }
-        req.call().map_err(|e| e.to_string())
-    };
-    let poses = headers
-        .iter()
-        .any(|(k, v)| k.eq_ignore_ascii_case("user-agent") && v.starts_with("Mozilla/"));
-    if !poses {
-        return send(false);
+    let mut req = ag.get(url);
+    for (k, v) in headers {
+        req = req.header(k.as_str(), v.as_str());
     }
-    let host = host_of(url);
-    if OWN_NAME_ONLY.lock().unwrap().contains(&host) {
-        return send(true);
+    if let Some((lo, hi)) = range {
+        let spec = match hi {
+            Some(h) => format!("bytes={}-{}", lo, h),
+            None => format!("bytes={}-", lo),
+        };
+        req = req.header("Range", spec.as_str());
     }
-    match send(false) {
-        // no answer at all, not an HTTP refusal: try once under our own name
-        Err(first) => match send(true) {
-            Ok(resp) => {
-                OWN_NAME_ONLY.lock().unwrap().push(host);
-                Ok(resp)
-            }
-            Err(_) => Err(first),
-        },
-        answered => answered,
+    req.call().map_err(|e| e.to_string())
+}
+
+/// "Busy, come back later": 429, or 503 with a Retry-After. Not a refusal --
+/// the link is good, the server wants fewer of us at once. Carries how long
+/// it asked us to wait, when it said.
+fn busy(resp: &ureq::http::Response<ureq::Body>) -> Option<Option<Duration>> {
+    let code = resp.status().as_u16();
+    let after = header(resp, "retry-after");
+    if code == 429 || (code == 503 && !after.is_empty()) {
+        // seconds; an HTTP date is rare enough to be treated as unsaid
+        Some(after.trim().parse::<u64>().ok().map(|s| Duration::from_secs(s.min(120))))
+    } else {
+        None
     }
 }
 
@@ -331,17 +305,23 @@ fn refusal(code: u16, head: impl Fn(&str) -> String) -> String {
     }
 }
 
-/// Could we actually fetch this ourselves? One ranged request, headers only.
+/// Could we actually fetch this ourselves? One range request for one byte.
 ///
 /// The extension cancels the browser's own download only once we accept it, so
 /// accepting something we cannot fetch trades a download that was working for
-/// an error row. Checking first costs one request per capture.
+/// an error row. Checking first costs one tiny request per capture.
 ///
-/// The range is left open and the body never read: the answer is in the status
-/// line. Asking for exactly one byte made some servers send it and drop the
-/// connection without a TLS close, which rustls reports as an error -- so every
-/// download from those hosts was refused and left in the browser.
-pub fn can_fetch(url: &str, headers: &[(String, String)]) -> Result<(), String> {
+/// Ok(None): fetch it with the browser's headers. Ok(Some(ua)): the host hung
+/// up on the browser's User-Agent -- some compare it with the TLS handshake,
+/// which is not Chrome's -- but serves us under our own name, so the whole
+/// download uses that one. Decided here, once, before the download starts:
+/// switching names halfway through breaks hosts whose cookies are bound to
+/// the name they were issued to.
+///
+/// "Busy" counts as yes. A host that caps downloads per address is usually
+/// busy because the browser's own copy still holds the slot, and that copy
+/// lets go the moment we accept; the engine waits out whatever is left.
+pub fn can_fetch(url: &str, headers: &[(String, String)]) -> Result<Option<&'static str>, String> {
     let config = ureq::Agent::config_builder()
         .timeout_connect(Some(Duration::from_secs(6)))
         // the browser is waiting on this answer: give up early and let it keep
@@ -350,12 +330,37 @@ pub fn can_fetch(url: &str, headers: &[(String, String)]) -> Result<(), String> 
         .http_status_as_error(false)
         .build();
     let agent = ureq::Agent::new_with_config(config);
-    let resp = get(&agent, url, headers, Some((0, None)))?;
-    let code = resp.status().as_u16();
-    if (200..300).contains(&code) || code == 416 {
-        Ok(())
-    } else {
-        Err(refusal(code, |n| header(&resp, n)))
+    // Err(Some(reason)): the server answered no. Err(None): it never answered.
+    let check = |headers: &[(String, String)]| -> Result<(), (String, bool)> {
+        let resp = get(&agent, url, headers, Some((0, Some(0)))).map_err(|e| (e, false))?;
+        let code = resp.status().as_u16();
+        if (200..300).contains(&code) || code == 416 || busy(&resp).is_some() {
+            Ok(())
+        } else {
+            Err((refusal(code, |n| header(&resp, n)), true))
+        }
+    };
+    let (first, answered) = match check(headers) {
+        Ok(()) => return Ok(None),
+        Err(e) => e,
+    };
+    let poses = headers
+        .iter()
+        .any(|(k, v)| k.eq_ignore_ascii_case("user-agent") && v.starts_with("Mozilla/"));
+    // an HTTP answer is the server's verdict; only silence is worth a second try
+    if answered || !poses {
+        return Err(first);
+    }
+    let own: Vec<(String, String)> = headers
+        .iter()
+        .map(|(k, v)| {
+            let v = if k.eq_ignore_ascii_case("user-agent") { OWN_UA.to_string() } else { v.clone() };
+            (k.clone(), v)
+        })
+        .collect();
+    match check(&own) {
+        Ok(()) => Ok(Some(OWN_UA)),
+        Err(_) => Err(first),
     }
 }
 
@@ -363,6 +368,16 @@ pub fn can_fetch(url: &str, headers: &[(String, String)]) -> Result<(), String> 
 pub fn probe(url: &str, headers: &[(String, String)]) -> Result<(u64, bool, String), String> {
     let ag = agent();
     let mut resp = get(&ag, url, headers, Some((0, Some(0))))?;
+    // a host capping downloads per address may still be counting the browser's copy
+    for round in 0..6u32 {
+        match busy(&resp) {
+            Some(after) => {
+                std::thread::sleep(after.unwrap_or(Duration::from_secs(2 << round)).max(BUSY_FLOOR));
+                resp = get(&ag, url, headers, Some((0, Some(0))))?;
+            }
+            None => break,
+        }
+    }
     if resp.status() == 416 {
         resp = get(&ag, url, headers, None)?; // server dislikes range probes
     }
@@ -394,6 +409,13 @@ pub fn probe(url: &str, headers: &[(String, String)]) -> Result<(u64, bool, Stri
 }
 
 // ------------------------------------------------------------ resume sidecar
+
+/// Why one pull of a slice stopped short.
+enum Fail {
+    /// The server said "busy" (429, or 503 with Retry-After): back off.
+    Busy(Option<Duration>),
+    Other(String),
+}
 
 /// One contiguous slice of the file: bytes [start, end], fetched up to `pos`.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
@@ -585,6 +607,13 @@ pub fn download(
     );
     let errors: Mutex<Vec<String>> = Mutex::new(Vec::new());
     let finished = AtomicUsize::new(0);
+    // How hard the server lets us pull. Every "busy" answer takes one
+    // connection away (never below one) and makes everyone wait as long as the
+    // server asked. Hosts like gofile cap requests per address, and answering
+    // their 429s with sixteen quick retries used to fail the file near the end.
+    let allowed = AtomicUsize::new(conns as usize);
+    let in_flight = AtomicUsize::new(0);
+    let quiet_until = Mutex::new(Instant::now());
     // one worker per connection, not per saved slice
     let outstanding = spans.iter().filter(|s| s.pos <= s.end).count();
     let crew = conns.min(outstanding.max(1) as u64).max(1) as usize;
@@ -593,8 +622,9 @@ pub fn download(
         for _ in 0..crew {
             let (registry, errors, finished, file, http) =
                 (&registry, &errors, &finished, &file, &http);
+            let (allowed, in_flight, quiet_until) = (&allowed, &in_flight, &quiet_until);
             scope.spawn(move || {
-                let pull = |piece: &Piece| -> Result<(), String> {
+                let pull = |piece: &Piece| -> Result<(), Fail> {
                     let begin = piece.pos.load(Ordering::Relaxed);
                     let stop_at = piece.end.load(Ordering::Relaxed);
                     if begin > stop_at {
@@ -607,10 +637,13 @@ pub fn download(
                     } else {
                         None
                     };
-                    let resp = get(http, url, headers, range)?;
+                    let resp = get(http, url, headers, range).map_err(Fail::Other)?;
+                    if let Some(after) = busy(&resp) {
+                        return Err(Fail::Busy(after));
+                    }
                     let code = resp.status().as_u16();
                     if !(200..300).contains(&code) {
-                        return Err(format!("HTTP {}", code));
+                        return Err(Fail::Other(refusal(code, |n| header(&resp, n))));
                     }
                     let mut body = resp.into_body().into_reader();
                     let mut buf = vec![0u8; CHUNK];
@@ -619,16 +652,16 @@ pub fn download(
                         if job.stop.load(Ordering::Relaxed) {
                             return Ok(());
                         }
-                        let n = body.read(&mut buf).map_err(|e| e.to_string())?;
+                        let n = body.read(&mut buf).map_err(|e| Fail::Other(e.to_string()))?;
                         if n == 0 {
                             return Ok(());
                         }
                         let mut written = 0;
                         while written < n {
                             let w = write_at(&file, &buf[written..n], at + written as u64)
-                                .map_err(|e| e.to_string())?;
+                                .map_err(|e| Fail::Other(e.to_string()))?;
                             if w == 0 {
-                                return Err("short write".into());
+                                return Err(Fail::Other("short write".into()));
                             }
                             written += w;
                         }
@@ -653,6 +686,31 @@ pub fn download(
                 let mut stale = 0u32;
                 let mut attempts = 0u32;
                 let mut last_error = String::new();
+                // consecutive "busy" answers; the waits grow to a minute, so a
+                // throttling server gets several minutes before we give up
+                const MAX_BUSY: u32 = 12;
+                let mut busy_in_a_row = 0u32;
+
+                // Wait for the server's back-off and for a free connection.
+                // False when the user stopped the download meanwhile.
+                let my_turn = || loop {
+                    if job.stop.load(Ordering::Relaxed) {
+                        return false;
+                    }
+                    let until = *quiet_until.lock().unwrap();
+                    let now = Instant::now();
+                    if now < until {
+                        std::thread::sleep((until - now).min(Duration::from_millis(200)));
+                        continue;
+                    }
+                    let (cap, n) = (allowed.load(Ordering::SeqCst), in_flight.load(Ordering::SeqCst));
+                    if n < cap
+                        && in_flight.compare_exchange(n, n + 1, Ordering::SeqCst, Ordering::SeqCst).is_ok()
+                    {
+                        return true;
+                    }
+                    std::thread::sleep(Duration::from_millis(50));
+                };
 
                 loop {
                     if job.stop.load(Ordering::Relaxed) {
@@ -675,13 +733,40 @@ pub fn download(
                     if !resumable && piece.pos.load(Ordering::Relaxed) > piece.start {
                         break;
                     }
-                    attempts += 1;
+                    if !my_turn() {
+                        break;
+                    }
                     let before = piece.pos.load(Ordering::Relaxed);
                     let outcome = pull(&piece);
+                    in_flight.fetch_sub(1, Ordering::SeqCst);
                     let moved = piece.pos.load(Ordering::Relaxed) > before;
+
+                    if let Err(Fail::Busy(after)) = outcome {
+                        // not a failure: the server wants fewer of us, slower
+                        busy_in_a_row += 1;
+                        if busy_in_a_row > MAX_BUSY {
+                            errors.lock().unwrap().push(refusal(429, |_| String::new()));
+                            break;
+                        }
+                        // losing this race to another worker just means one step, not two
+                        let a = allowed.load(Ordering::SeqCst);
+                        if a > 1 {
+                            let _ = allowed.compare_exchange(a, a - 1, Ordering::SeqCst, Ordering::SeqCst);
+                        }
+                        let wait = after
+                            .unwrap_or(Duration::from_secs(1 << busy_in_a_row.min(6)))
+                            .max(BUSY_FLOOR);
+                        let mut until = quiet_until.lock().unwrap();
+                        *until = (*until).max(Instant::now() + wait);
+                        continue;
+                    }
+                    if moved {
+                        busy_in_a_row = 0;
+                    }
+                    attempts += 1;
                     stale = if moved { 0 } else { stale + 1 };
 
-                    if let Err(e) = outcome {
+                    if let Err(Fail::Other(e)) = outcome {
                         last_error = e;
                     } else if !sized {
                         break; // single unsized stream ran to EOF
@@ -742,7 +827,10 @@ pub fn download(
         }
         return Ok(false);
     }
-    let failures = errors.lock().unwrap().clone();
+    let mut failures = errors.lock().unwrap().clone();
+    // sixteen connections failing the same way is one reason, not sixteen
+    failures.sort();
+    failures.dedup();
     if !failures.is_empty() {
         if resumable {
             save_spans(dest, url, size, &registry);
@@ -962,43 +1050,113 @@ mod tests {
         assert_eq!(std::fs::read(&dest).unwrap(), data);
     }
 
-    /// A host that hangs up on anything calling itself a browser, the way
-    /// hosts that match the User-Agent against the TLS handshake do.
-    #[test]
-    fn a_host_that_drops_browser_names_still_serves_us() {
-        use std::io::{BufRead, BufReader, Write};
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    /// A one-trick server: reads the request head and hands it to `answer`,
+    /// which writes whatever it likes. Returns the URL.
+    fn answer_with(answer: impl Fn(String, std::net::TcpStream) + Send + Sync + 'static) -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
-        let dropped = Arc::new(AtomicUsize::new(0));
-        let count = dropped.clone();
+        let answer = Arc::new(answer);
         std::thread::spawn(move || {
             for stream in listener.incoming().flatten() {
-                let mut reader = BufReader::new(stream.try_clone().unwrap());
-                let mut head = String::new();
-                let mut line = String::new();
-                while reader.read_line(&mut line).unwrap_or(0) > 2 {
-                    head.push_str(&line);
-                    line.clear();
-                }
-                if head.contains("Mozilla/") {
-                    count.fetch_add(1, Ordering::SeqCst);
-                    continue; // hang up without a word
-                }
-                let mut stream = stream;
-                let _ = stream.write_all(
-                    b"HTTP/1.1 206 Partial Content
-Content-Range: bytes 0-0/10
-Content-Length: 1
-
-x",
-                );
+                let answer = answer.clone();
+                std::thread::spawn(move || {
+                    let mut reader = BufReader::new(stream.try_clone().unwrap());
+                    let mut head = String::new();
+                    loop {
+                        let mut line = String::new();
+                        if reader.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" {
+                            break;
+                        }
+                        head.push_str(&line.to_ascii_lowercase());
+                    }
+                    answer(head, stream);
+                });
             }
         });
-        let url = format!("http://127.0.0.1:{}/f.bin", port);
+        format!("http://127.0.0.1:{}/f.bin", port)
+    }
+
+    /// Some hosts hang up on anything calling itself a browser, because they
+    /// match the User-Agent against the TLS handshake. The capture is taken
+    /// under our own name -- decided once, before the download starts.
+    #[test]
+    fn a_host_that_drops_browser_names_is_fetched_under_our_own_name() {
+        let url = answer_with(|head, mut stream| {
+            if head.contains("mozilla/") {
+                return; // hang up without a word
+            }
+            let _ = stream.write_all(
+                b"HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 0-0/10\r\nContent-Length: 1\r\n\r\nx",
+            );
+        });
         let chrome = vec![("User-Agent".to_string(), "Mozilla/5.0 Chrome/142.0".to_string())];
-        assert_eq!(can_fetch(&url, &chrome), Ok(()), "the capture is taken, not left to the browser");
-        assert_eq!(can_fetch(&url, &chrome), Ok(()));
-        assert_eq!(dropped.load(Ordering::SeqCst), 1, "the host is remembered: no second failed attempt");
+        assert_eq!(can_fetch(&url, &chrome), Ok(Some(OWN_UA)));
+
+        // an ordinary host keeps the browser's name
+        let plain = serve(blob(16), true, 0, None).url;
+        assert_eq!(can_fetch(&plain, &chrome), Ok(None));
+    }
+
+    /// A host that caps downloads per address answers 429 while the browser's
+    /// own copy still holds the slot. That is "later", not "no": refusing it
+    /// left every such download in the browser.
+    #[test]
+    fn busy_is_not_a_refusal() {
+        let url = answer_with(|_, mut stream| {
+            let _ = stream.write_all(b"HTTP/1.1 429 Too Many Requests\r\nContent-Length: 0\r\n\r\n");
+        });
+        assert_eq!(can_fetch(&url, &[]), Ok(None));
+    }
+
+    /// gofile and friends answer 429 once too many connections are open. The
+    /// engine used to retry each slice five times in six seconds and fail the
+    /// whole file; it now backs off and pulls with fewer connections.
+    #[test]
+    fn a_server_that_caps_connections_still_gets_the_whole_file() {
+        let data = Arc::new(blob(4 << 20));
+        let open = Arc::new(AtomicUsize::new(0));
+        let refused = Arc::new(AtomicUsize::new(0));
+        let (body, count) = (data.clone(), refused.clone());
+        let url = answer_with(move |head, mut stream| {
+            if open.fetch_add(1, Ordering::SeqCst) >= 2 {
+                open.fetch_sub(1, Ordering::SeqCst);
+                count.fetch_add(1, Ordering::SeqCst);
+                let _ = stream.write_all(
+                    b"HTTP/1.1 429 Too Many Requests\r\nRetry-After: 0\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                );
+                return;
+            }
+            let total = body.len() as u64;
+            let (lo, hi) = head
+                .lines()
+                .find_map(|l| l.strip_prefix("range: bytes="))
+                .and_then(|r| r.trim().split_once('-'))
+                .map(|(a, b)| (a.parse().unwrap_or(0), b.parse().unwrap_or(total - 1)))
+                .unwrap_or((0, total - 1));
+            let slice = &body[lo as usize..=(hi.min(total - 1)) as usize];
+            let _ = stream.write_all(
+                format!(
+                    "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes {}-{}/{}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    lo, hi, total, slice.len()
+                )
+                .as_bytes(),
+            );
+            for part in slice.chunks(256 << 10) {
+                if stream.write_all(part).is_err() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            open.fetch_sub(1, Ordering::SeqCst);
+        });
+
+        let dest = temp("capped.bin");
+        let _ = std::fs::remove_file(&dest);
+        let job = job_for(&url);
+        assert_eq!(download(&url, &dest, &[], 16, &job, None), Ok(true));
+        assert!(refused.load(Ordering::SeqCst) > 0, "the server did push back");
+        assert!(std::fs::read(&dest).unwrap() == *data, "and the file is still byte exact");
+        let _ = std::fs::remove_file(&dest);
     }
 
     #[test]
