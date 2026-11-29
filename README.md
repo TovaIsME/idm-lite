@@ -6,7 +6,7 @@
 
 Your browser fetches on one connection and gives up when it drops. IDM-lite splits the file across many connections, reconnects the ones that die, and hands you the finished thing.
 
-[![Download](https://img.shields.io/badge/Download-v1.0.7-ff7a1a?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/tovaisme/idm-lite/releases/latest)
+[![Download](https://img.shields.io/badge/Download-v1.0.8-ff7a1a?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/tovaisme/idm-lite/releases/latest)
 [![License](https://img.shields.io/badge/License-MIT-5aa469?style=for-the-badge)](LICENSE)
 [![Size](https://img.shields.io/badge/Single%20exe-1.9%20MB-444?style=for-the-badge)](https://github.com/tovaisme/idm-lite/releases/latest)
 [![Rust](https://img.shields.io/badge/Built%20with-Rust-d2544b?style=for-the-badge&logo=rust&logoColor=white)](https://www.rust-lang.org)
@@ -42,10 +42,10 @@ If you have used Internet Download Manager you already know where everything is:
 
 | You have | Take | Installs to |
 |---|---|---|
-| Windows 10 or 11 | `IDM-lite-Setup-1.0.7.exe` | `%LOCALAPPDATA%\Programs\IDM-lite` |
-| macOS 10.15+ | `IDM-lite-1.0.7.dmg`, drag to Applications | `/Applications` |
-| Debian, Ubuntu, Mint | `idm-lite_1.0.7_amd64.deb` via `sudo apt install ./...` | `/usr/bin`, `/usr/share/idm-lite` |
-| Any other Linux | `idm-lite-1.0.7-linux-x86_64.tar.gz`, run `install.sh` | `~/.local` |
+| Windows 10 or 11 | `IDM-lite-Setup-1.0.8.exe` | `%LOCALAPPDATA%\Programs\IDM-lite` |
+| macOS 10.15+ | `IDM-lite-1.0.8.dmg`, drag to Applications | `/Applications` |
+| Debian, Ubuntu, Mint | `idm-lite_1.0.8_amd64.deb` via `sudo apt install ./...` | `/usr/bin`, `/usr/share/idm-lite` |
+| Any other Linux | `idm-lite-1.0.8-linux-x86_64.tar.gz`, run `install.sh` | `~/.local` |
 
 All from **[the latest release](https://github.com/tovaisme/idm-lite/releases/latest)**. No admin rights anywhere: the Windows installer and the Linux tarball install for your user only.
 
@@ -209,7 +209,7 @@ python tools/make_icons.py     # regenerate icon.ico and the extension PNGs
 ## Tests
 
 ```bash
-cargo test                                     # 22 tests
+cargo test                                     # 23 tests
 cargo test -- --ignored --nocapture            # the straggler benchmark
 python tests/smoke.py                          # end to end against the built exe
 node tests/capture_guard.mjs                   # the extension: capture guard, hand-off retries, the tab queue
@@ -238,6 +238,8 @@ Settings and the download list live in `%LOCALAPPDATA%\IDM-lite`. Set `IDMLITE_D
 ## Good to know
 
 * `blob:` and `data:` downloads stay with the browser, because another process cannot refetch them.
+* When the browser keeps a download instead of handing it over, the extension's icon shows a red `!`. Hover it to see why, for example the server refused the link or it has expired.
+* IDM-lite sends your browser's User-Agent so a download looks like the click that started it. Some hosts check that name against the connection itself and hang up when they do not match. IDM-lite then asks again under its own name and remembers that host.
 * A server without `Accept-Ranges` falls back to one connection and cannot resume.
 * The loopback port checks a token, so a web page cannot queue downloads on your machine.
 * Past 200 captures in one minute the app refuses the rest and the browser keeps them. That is a backstop against a browser replaying its whole download history, not a limit you should meet in use.

@@ -49,7 +49,9 @@ async function handOff(url, { referrer = "", filename = "" } = {}) {
         }
         // the app declines what it cannot fetch itself, so that the browser --
         // which can clear a check the app cannot -- keeps the download
-        paintBadge("left this one to the browser");
+        const why = (reply && reply.reason) || "the app declined it";
+        paintBadge("left this one to the browser: " + why);
+        console.warn("idmlite: browser kept", url, "--", why);
         return false;
       } catch (e) {
         if (attempt < RETRIES) {

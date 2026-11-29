@@ -176,24 +176,69 @@ fn agent() -> ureq::Agent {
     ureq::Agent::new_with_config(cfg)
 }
 
+/// How the app introduces itself to a host that will not take a browser's name.
+const OWN_UA: &str = concat!("IDM-lite/", env!("CARGO_PKG_VERSION"));
+
+/// Hosts that hung up on us for claiming to be a browser.
+///
+/// We forward the browser's User-Agent so a capture looks like the click that
+/// made it. Some hosts check it against the TLS handshake, see that ours is
+/// not Chrome's, and drop the connection before answering -- every download
+/// from them was refused and left in the browser. Under our own name they
+/// serve the file. Remembered per host, so a download's many slices do not
+/// each pay for a failed handshake first.
+/// ponytail: lives for the process; a restart re-learns it with one retry.
+static OWN_NAME_ONLY: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+fn host_of(url: &str) -> String {
+    url.parse::<ureq::http::Uri>()
+        .ok()
+        .and_then(|u| u.host().map(str::to_ascii_lowercase))
+        .unwrap_or_default()
+}
+
 fn get(
     ag: &ureq::Agent,
     url: &str,
     headers: &[(String, String)],
     range: Option<(u64, Option<u64>)>,
 ) -> Result<ureq::http::Response<ureq::Body>, String> {
-    let mut req = ag.get(url);
-    for (k, v) in headers {
-        req = req.header(k.as_str(), v.as_str());
+    let send = |own_name: bool| {
+        let mut req = ag.get(url);
+        for (k, v) in headers {
+            let v = if own_name && k.eq_ignore_ascii_case("user-agent") { OWN_UA } else { v.as_str() };
+            req = req.header(k.as_str(), v);
+        }
+        if let Some((lo, hi)) = range {
+            let spec = match hi {
+                Some(h) => format!("bytes={}-{}", lo, h),
+                None => format!("bytes={}-", lo),
+            };
+            req = req.header("Range", spec.as_str());
+        }
+        req.call().map_err(|e| e.to_string())
+    };
+    let poses = headers
+        .iter()
+        .any(|(k, v)| k.eq_ignore_ascii_case("user-agent") && v.starts_with("Mozilla/"));
+    if !poses {
+        return send(false);
     }
-    if let Some((lo, hi)) = range {
-        let spec = match hi {
-            Some(h) => format!("bytes={}-{}", lo, h),
-            None => format!("bytes={}-", lo),
-        };
-        req = req.header("Range", spec.as_str());
+    let host = host_of(url);
+    if OWN_NAME_ONLY.lock().unwrap().contains(&host) {
+        return send(true);
     }
-    req.call().map_err(|e| e.to_string())
+    match send(false) {
+        // no answer at all, not an HTTP refusal: try once under our own name
+        Err(first) => match send(true) {
+            Ok(resp) => {
+                OWN_NAME_ONLY.lock().unwrap().push(host);
+                Ok(resp)
+            }
+            Err(_) => Err(first),
+        },
+        answered => answered,
+    }
 }
 
 /// Fetch a URL as text so the page can look for links in it.
@@ -286,11 +331,16 @@ fn refusal(code: u16, head: impl Fn(&str) -> String) -> String {
     }
 }
 
-/// Could we actually fetch this ourselves? One range request for one byte.
+/// Could we actually fetch this ourselves? One ranged request, headers only.
 ///
 /// The extension cancels the browser's own download only once we accept it, so
 /// accepting something we cannot fetch trades a download that was working for
-/// an error row. Checking first costs one tiny request per capture.
+/// an error row. Checking first costs one request per capture.
+///
+/// The range is left open and the body never read: the answer is in the status
+/// line. Asking for exactly one byte made some servers send it and drop the
+/// connection without a TLS close, which rustls reports as an error -- so every
+/// download from those hosts was refused and left in the browser.
 pub fn can_fetch(url: &str, headers: &[(String, String)]) -> Result<(), String> {
     let config = ureq::Agent::config_builder()
         .timeout_connect(Some(Duration::from_secs(6)))
@@ -300,7 +350,7 @@ pub fn can_fetch(url: &str, headers: &[(String, String)]) -> Result<(), String> 
         .http_status_as_error(false)
         .build();
     let agent = ureq::Agent::new_with_config(config);
-    let resp = get(&agent, url, headers, Some((0, Some(0))))?;
+    let resp = get(&agent, url, headers, Some((0, None)))?;
     let code = resp.status().as_u16();
     if (200..300).contains(&code) || code == 416 {
         Ok(())
@@ -910,6 +960,45 @@ mod tests {
         let job = job_for(&url);
         assert_eq!(download(&url, &dest, &[], 8, &job, None), Ok(true));
         assert_eq!(std::fs::read(&dest).unwrap(), data);
+    }
+
+    /// A host that hangs up on anything calling itself a browser, the way
+    /// hosts that match the User-Agent against the TLS handshake do.
+    #[test]
+    fn a_host_that_drops_browser_names_still_serves_us() {
+        use std::io::{BufRead, BufReader, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let dropped = Arc::new(AtomicUsize::new(0));
+        let count = dropped.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut head = String::new();
+                let mut line = String::new();
+                while reader.read_line(&mut line).unwrap_or(0) > 2 {
+                    head.push_str(&line);
+                    line.clear();
+                }
+                if head.contains("Mozilla/") {
+                    count.fetch_add(1, Ordering::SeqCst);
+                    continue; // hang up without a word
+                }
+                let mut stream = stream;
+                let _ = stream.write_all(
+                    b"HTTP/1.1 206 Partial Content
+Content-Range: bytes 0-0/10
+Content-Length: 1
+
+x",
+                );
+            }
+        });
+        let url = format!("http://127.0.0.1:{}/f.bin", port);
+        let chrome = vec![("User-Agent".to_string(), "Mozilla/5.0 Chrome/142.0".to_string())];
+        assert_eq!(can_fetch(&url, &chrome), Ok(()), "the capture is taken, not left to the browser");
+        assert_eq!(can_fetch(&url, &chrome), Ok(()));
+        assert_eq!(dropped.load(Ordering::SeqCst), 1, "the host is remembered: no second failed attempt");
     }
 
     #[test]

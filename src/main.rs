@@ -631,13 +631,15 @@ fn handle_capture(
     // cannot -- instead of losing it to an error row here.
     if !msg.job.url.is_empty() {
         if let Err(why) = download::can_fetch(&msg.job.url, &msg.job.headers()) {
-            eprintln!("idmlite: left to the browser -- {}", why);
-            let _ = stream.write_all(b"no");
+            // the reason travels back to the extension, which shows it: this
+            // process has no console for an eprintln to land in
+            refuse(&mut stream, &why);
             return;
         }
     }
     if !burst_ok(&mut window.lock().unwrap(), Instant::now(), CAPTURES_PER_MINUTE) {
-        let _ = stream.write_all(b"no"); // answered, so the stub stops
+        // answered, so the stub stops
+        refuse(&mut stream, "too many downloads in one minute, so the browser kept this one");
         return;
     }
     // Queue it before answering: once the stub hears "ok" the browser
@@ -647,10 +649,24 @@ fn handle_capture(
     wake();
 }
 
-/// Hand a capture to the running app. None if no app answered at all, which is
-/// the only case worth starting one for -- a refusal must not become a retry
-/// storm on top of the burst that caused it.
-fn ipc_send(job: &serde_json::Value, wait: Duration) -> Option<bool> {
+/// Say no, and why. The stub reads at most IPC_REPLY_MAX bytes.
+fn refuse(stream: &mut TcpStream, why: &str) {
+    let mut answer = format!("no:{}", why);
+    let mut cut = answer.len().min(IPC_REPLY_MAX);
+    while !answer.is_char_boundary(cut) {
+        cut -= 1;
+    }
+    answer.truncate(cut);
+    let _ = stream.write_all(answer.as_bytes());
+}
+
+const IPC_REPLY_MAX: usize = 1024;
+
+/// Hand a capture to the running app: Ok when it took it, Err with the app's
+/// reason when it did not. None if no app answered at all, which is the only
+/// case worth starting one for -- a refusal must not become a retry storm on
+/// top of the burst that caused it.
+fn ipc_send(job: &serde_json::Value, wait: Duration) -> Option<Result<(), String>> {
     let deadline = Instant::now() + wait;
     loop {
         if let Some(info) = read_json::<IpcInfo>(&data_file("ipc.json")) {
@@ -663,19 +679,19 @@ fn ipc_send(job: &serde_json::Value, wait: Duration) -> Option<bool> {
                 if ok {
                     let _ = stream.set_read_timeout(Some(IPC_REPLY_TIMEOUT));
                     let mut reply = String::new();
-                    let read = stream.take(16).read_to_string(&mut reply);
+                    let read = stream.take(IPC_REPLY_MAX as u64).read_to_string(&mut reply);
                     if reply == "ok" {
-                        return Some(true);
+                        return Some(Ok(()));
                     }
-                    if reply == "no" {
-                        return Some(false);
+                    if let Some(why) = reply.strip_prefix("no") {
+                        return Some(Err(why.trim_start_matches(':').to_string()));
                     }
                     // The app took the connection and then said nothing in
                     // time: it is alive but swamped. Starting another copy
                     // would not help, and the lock would turn it away anyway.
                     if let Err(e) = read {
                         if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) {
-                            return Some(false);
+                            return Some(Err("IDM-lite is busy and did not answer in time".into()));
                         }
                     }
                 }
@@ -787,12 +803,18 @@ fn host_mode() {
         }
 
         let url = job.get("url").and_then(|u| u.as_str()).unwrap_or("").to_string();
-        let accepted = match ipc_send(&job, Duration::ZERO) {
+        let answer = match ipc_send(&job, Duration::ZERO) {
             Some(answer) => answer,
-            None => launch_app() && ipc_send(&job, Duration::from_secs(25)) == Some(true),
+            None if !launch_app() => Err("could not start IDM-lite".into()),
+            None => ipc_send(&job, Duration::from_secs(25))
+                .unwrap_or_else(|| Err("IDM-lite did not start in time".into())),
         };
 
-        let answer = serde_json::json!({ "accepted": accepted, "url": url }).to_string();
+        let answer = match answer {
+            Ok(()) => serde_json::json!({ "accepted": true, "url": url }),
+            Err(why) => serde_json::json!({ "accepted": false, "url": url, "reason": why }),
+        }
+        .to_string();
         if reply(&stdout, &answer).is_err() {
             return;
         }
@@ -1120,7 +1142,7 @@ mod tests {
         let _squatter = TcpStream::connect(("127.0.0.1", info.port)).unwrap();
         // an empty capture skips the URL check, so only the listener is timed
         let started = Instant::now();
-        assert_eq!(ipc_send(&serde_json::json!({}), Duration::from_secs(2)), Some(true));
+        assert_eq!(ipc_send(&serde_json::json!({}), Duration::from_secs(2)), Some(Ok(())));
         assert!(started.elapsed() < Duration::from_secs(2), "the capture waited on the squatter");
 
         std::env::remove_var("IDMLITE_DATA");
