@@ -550,8 +550,22 @@ struct IpcMessage {
 /// 16 sockets, which froze the machine. The extension filters those rows out,
 /// but the app must not depend on that: past this many captures in a minute we
 /// refuse, and the browser keeps the download.
+///
+/// It was 20, and real use tripped it: a page of 30 episodes queued from the
+/// extension lost a third of them to the browser. Jobs only ever run
+/// `parallel` at a time, so a long queue costs nothing; this is now only a
+/// backstop against a runaway replay.
 /// ponytail: fixed window, a token bucket only if real use ever trips it.
-const CAPTURES_PER_MINUTE: u32 = 20;
+const CAPTURES_PER_MINUTE: u32 = 200;
+
+/// How long one connection may take to send its capture. Without a limit, a
+/// client that connects and says nothing held the listener forever, and every
+/// capture after it timed out: the extension "disconnected" until a restart.
+const IPC_READ_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// How long the host stub waits for the app's answer. The app checks the URL
+/// before it answers, which is a network round trip of up to ~12 s.
+const IPC_REPLY_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Count a capture against the current minute. False once the burst is over
 /// budget. `window` is (minute start, captures so far).
@@ -564,7 +578,7 @@ fn burst_ok(window: &mut (Instant, u32), now: Instant, max: u32) -> bool {
 }
 
 /// Listen on loopback for captures from the host stub. `wake` nudges the UI.
-pub fn serve_ipc(app: Arc<App>, wake: Box<dyn Fn() + Send>) -> std::io::Result<()> {
+pub fn serve_ipc(app: Arc<App>, wake: Box<dyn Fn() + Send + Sync>) -> std::io::Result<()> {
     let listener = TcpListener::bind(("127.0.0.1", 0))?;
     let port = listener.local_addr()?.port();
     let token = random_token();
@@ -572,45 +586,65 @@ pub fn serve_ipc(app: Arc<App>, wake: Box<dyn Fn() + Send>) -> std::io::Result<(
         &data_file("ipc.json"),
         &IpcInfo { port, token: token.clone(), pid: std::process::id() },
     );
+    let token: Arc<str> = token.into();
+    let wake: Arc<dyn Fn() + Send + Sync> = wake.into();
+    let window = Arc::new(Mutex::new((Instant::now(), 0u32)));
     std::thread::spawn(move || {
-        let mut window = (Instant::now(), 0u32);
         for stream in listener.incoming().flatten() {
-            let mut buf = Vec::new();
-            let mut limited = stream.try_clone().map(|s| s.take(1 << 18));
-            if let Ok(ref mut r) = limited {
-                let _ = r.read_to_end(&mut buf);
-            }
-            let msg: IpcMessage = match serde_json::from_slice(&buf) {
-                Ok(m) => m,
-                Err(_) => continue,
-            };
-            // Loopback is reachable by any local process and by page scripts,
-            // so this token is the only thing proving the sender is our stub.
-            if !constant_time_eq(&msg.token, &token) {
-                continue;
-            }
-            let mut stream = stream;
-            // Refuse anything we cannot fetch ourselves. The extension waits for
-            // this answer before it cancels the browser's download, so a refusal
-            // leaves the file with the browser -- which can clear a check we
-            // cannot -- instead of losing it to an error row here.
-            if !msg.job.url.is_empty() {
-                if let Err(why) = download::can_fetch(&msg.job.url, &msg.job.headers()) {
-                    eprintln!("idmlite: left to the browser -- {}", why);
-                    let _ = stream.write_all(b"no");
-                    continue;
-                }
-            }
-            if !burst_ok(&mut window, Instant::now(), CAPTURES_PER_MINUTE) {
-                let _ = stream.write_all(b"no"); // answered, so the stub stops
-                continue;
-            }
-            let _ = stream.write_all(b"ok");
-            app.inbox.lock().unwrap().push(msg.job);
-            wake();
+            // One thread per connection. Each capture is checked against its
+            // server before it is answered, and a burst of them handled one
+            // at a time queued every later one behind the slowest server --
+            // long enough for the host stub to give up and the browser to
+            // keep the file.
+            let (app, token, wake, window) = (app.clone(), token.clone(), wake.clone(), window.clone());
+            std::thread::spawn(move || handle_capture(stream, &app, &token, &*wake, &window));
         }
     });
     Ok(())
+}
+
+fn handle_capture(
+    mut stream: TcpStream,
+    app: &App,
+    token: &str,
+    wake: &(dyn Fn() + Send + Sync),
+    window: &Mutex<(Instant, u32)>,
+) {
+    let _ = stream.set_read_timeout(Some(IPC_READ_TIMEOUT));
+    let _ = stream.set_write_timeout(Some(IPC_READ_TIMEOUT));
+    let mut buf = Vec::new();
+    if let Ok(reader) = stream.try_clone() {
+        let _ = reader.take(1 << 18).read_to_end(&mut buf);
+    }
+    let msg: IpcMessage = match serde_json::from_slice(&buf) {
+        Ok(m) => m,
+        Err(_) => return,
+    };
+    // Loopback is reachable by any local process and by page scripts,
+    // so this token is the only thing proving the sender is our stub.
+    if !constant_time_eq(&msg.token, token) {
+        return;
+    }
+    // Refuse anything we cannot fetch ourselves. The extension waits for
+    // this answer before it cancels the browser's download, so a refusal
+    // leaves the file with the browser -- which can clear a check we
+    // cannot -- instead of losing it to an error row here.
+    if !msg.job.url.is_empty() {
+        if let Err(why) = download::can_fetch(&msg.job.url, &msg.job.headers()) {
+            eprintln!("idmlite: left to the browser -- {}", why);
+            let _ = stream.write_all(b"no");
+            return;
+        }
+    }
+    if !burst_ok(&mut window.lock().unwrap(), Instant::now(), CAPTURES_PER_MINUTE) {
+        let _ = stream.write_all(b"no"); // answered, so the stub stops
+        return;
+    }
+    // Queue it before answering: once the stub hears "ok" the browser
+    // cancels its own copy, so the capture must already be ours.
+    app.inbox.lock().unwrap().push(msg.job);
+    let _ = stream.write_all(b"ok");
+    wake();
 }
 
 /// Hand a capture to the running app. None if no app answered at all, which is
@@ -627,13 +661,22 @@ fn ipc_send(job: &serde_json::Value, wait: Duration) -> Option<bool> {
                 let ok = stream.write_all(payload.to_string().as_bytes()).is_ok()
                     && stream.shutdown(std::net::Shutdown::Write).is_ok();
                 if ok {
+                    let _ = stream.set_read_timeout(Some(IPC_REPLY_TIMEOUT));
                     let mut reply = String::new();
-                    let _ = stream.take(16).read_to_string(&mut reply);
+                    let read = stream.take(16).read_to_string(&mut reply);
                     if reply == "ok" {
                         return Some(true);
                     }
                     if reply == "no" {
                         return Some(false);
+                    }
+                    // The app took the connection and then said nothing in
+                    // time: it is alive but swamped. Starting another copy
+                    // would not help, and the lock would turn it away anyway.
+                    if let Err(e) = read {
+                        if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) {
+                            return Some(false);
+                        }
                     }
                 }
             }
@@ -1059,8 +1102,34 @@ mod tests {
         assert!(burst_ok(&mut window, t0 + Duration::from_secs(60), 3));
     }
 
+    /// Tests that point IDMLITE_DATA somewhere take turns: it is process-wide.
+    static DATA_DIR: Mutex<()> = Mutex::new(());
+
+    #[test]
+    fn a_silent_connection_does_not_block_captures() {
+        let _turn = DATA_DIR.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = std::env::temp_dir().join(format!("idmlite-ipc-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::env::set_var("IDMLITE_DATA", &dir);
+
+        let app = App::new();
+        serve_ipc(app, Box::new(|| {})).unwrap();
+        let info: IpcInfo = read_json(&data_file("ipc.json")).unwrap();
+
+        // connects and never says a word, like a stray page probing ports
+        let _squatter = TcpStream::connect(("127.0.0.1", info.port)).unwrap();
+        // an empty capture skips the URL check, so only the listener is timed
+        let started = Instant::now();
+        assert_eq!(ipc_send(&serde_json::json!({}), Duration::from_secs(2)), Some(true));
+        assert!(started.elapsed() < Duration::from_secs(2), "the capture waited on the squatter");
+
+        std::env::remove_var("IDMLITE_DATA");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn clearing_history_keeps_what_is_still_running() {
+        let _turn = DATA_DIR.lock().unwrap_or_else(|e| e.into_inner());
         let dir = std::env::temp_dir().join(format!("idmlite-clear-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         std::env::set_var("IDMLITE_DATA", &dir);

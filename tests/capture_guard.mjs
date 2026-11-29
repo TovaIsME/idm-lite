@@ -7,6 +7,7 @@ import { readFileSync } from "node:fs";
 
 globalThis.__IDM_ATTEMPTS = [1, 1, 1]; // the queue looks at a page this often
 globalThis.__IDM_SETTLE_MS = 1;
+globalThis.__IDM_RETRY_MS = 1;
 let onMessage;
 let quiet = false; // true: pretend the opened page starts no download
 
@@ -184,3 +185,32 @@ assert.strictEqual(stopped.running, false, "and it reports stopped");
 assert.strictEqual(stopped.left, 0, "nothing is left queued behind a stop");
 
 console.log("ok: browser queue");
+
+// ------------------------------------------------------- reaching the app
+// The "extension disconnects" report: a host process that fails to start or
+// dies mid-burst must be retried, not turned into a lost capture, and a burst
+// must not start a host process per download all at once.
+let failNext = 1;
+let inFlight = 0;
+let peak = 0;
+handed.length = 0;
+globalThis.chrome.runtime.sendNativeMessage = async (_h, m) => {
+  inFlight++;
+  peak = Math.max(peak, inFlight);
+  await new Promise((r) => setTimeout(r, 5));
+  inFlight--;
+  if (failNext > 0) {
+    failNext--;
+    throw new Error("Native host has exited.");
+  }
+  handed.push(m.url);
+  return { accepted: true };
+};
+await onCreated(item({ url: "https://h/flaky.zip" }));
+assert.deepStrictEqual(handed, ["https://h/flaky.zip"], "a host that died once is tried again");
+
+handed.length = 0;
+await Promise.all(Array.from({ length: 30 }, (_, i) => onCreated(item({ id: i, url: `https://h/${i}.mkv` }))));
+assert.strictEqual(handed.filter((u) => u.endsWith(".mkv")).length, 30, "every download in a burst reaches the app");
+assert.ok(peak <= 4, `host processes are capped (peak ${peak})`);
+console.log("ok: hand-off retries and burst");

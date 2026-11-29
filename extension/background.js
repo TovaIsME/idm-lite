@@ -33,28 +33,61 @@ async function handOff(url, { referrer = "", filename = "" } = {}) {
   } catch (e) {
     /* no cookie access for this URL; send it without */
   }
+  const message = { url, referrer, filename, cookie, ua: navigator.userAgent };
+  await slot();
+  keepAwake(true);
   try {
-    const reply = await chrome.runtime.sendNativeMessage(HOST, {
-      url,
-      referrer,
-      filename,
-      cookie,
-      ua: navigator.userAgent
-    });
-    if (reply && reply.accepted) {
-      paintBadge(null);
-      return true;
+    // Each send starts a host process. A burst of them now and then fails to
+    // start or dies before it answers, and that used to paint "app not found"
+    // and leave the file with the browser. A second try almost always lands.
+    for (let attempt = 0; ; attempt++) {
+      try {
+        const reply = await chrome.runtime.sendNativeMessage(HOST, message);
+        if (reply && reply.accepted) {
+          paintBadge(null);
+          return true;
+        }
+        // the app declines what it cannot fetch itself, so that the browser --
+        // which can clear a check the app cannot -- keeps the download
+        paintBadge("left this one to the browser");
+        return false;
+      } catch (e) {
+        if (attempt < RETRIES) {
+          await sleep(RETRY_MS * (attempt + 1));
+          continue;
+        }
+        const missing = /not found|not registered|forbidden/i.test(String(e && e.message));
+        paintBadge(missing
+          ? "app not found — run Install.bat, then reload this extension"
+          : "could not reach the app — is IDM-lite running?");
+        console.error("idmlite: native host unreachable:", e);
+        return false;
+      }
     }
-    // the app declines what it cannot fetch itself, so that the browser --
-    // which can clear a check the app cannot -- keeps the download
-    paintBadge("left this one to the browser");
-    return false;
-  } catch (e) {
-    // Almost always: the native host is not registered for this browser.
-    paintBadge("app not found — run Install.bat, then reload this extension");
-    console.error("idmlite: native host unreachable:", e);
-    return false;
+  } finally {
+    keepAwake(false);
+    release();
   }
+}
+const RETRIES = 2;
+const RETRY_MS = globalThis.__IDM_RETRY_MS ?? 800;
+
+// At most this many host processes at once. Thirty downloads starting together
+// meant thirty processes racing to start the app, and some lost.
+const HANDOFFS_AT_ONCE = 4;
+let handing = 0;
+const waitingForSlot = [];
+function slot() {
+  if (handing < HANDOFFS_AT_ONCE) {
+    handing++;
+    return Promise.resolve();
+  }
+  return new Promise((go) => waitingForSlot.push(go));
+}
+function release() {
+  const next = waitingForSlot.shift();
+  if (next) next(); // the slot passes straight on
+  else handing--;
 }
 
 /** A download Chrome is actually fetching right now, not a history row. */
@@ -163,12 +196,15 @@ const ATTEMPTS = globalThis.__IDM_ATTEMPTS || [1200, 2600, 4000];
 const SETTLE_MS = globalThis.__IDM_SETTLE_MS || 1500;
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
-// MV3 stops a worker that looks idle, and awaiting a timer looks idle. Touching
-// an extension API resets that clock, so the queue keeps itself awake.
+// MV3 stops a worker that looks idle, and awaiting a timer or a native host
+// looks idle. Touching an extension API resets that clock, so the queue and
+// every hand-off in flight keep it awake. Counted: they overlap.
 let heartbeat = null;
+let awake = 0;
 function keepAwake(on) {
-  if (on && !heartbeat) heartbeat = setInterval(() => chrome.runtime.getPlatformInfo(), 20000);
-  if (!on && heartbeat) { clearInterval(heartbeat); heartbeat = null; }
+  awake = Math.max(0, awake + (on ? 1 : -1));
+  if (awake && !heartbeat) heartbeat = setInterval(() => chrome.runtime.getPlatformInfo(), 20000);
+  if (!awake && heartbeat) { clearInterval(heartbeat); heartbeat = null; }
 }
 
 

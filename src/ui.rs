@@ -71,6 +71,8 @@ struct JobView {
     error: String,
     speed: f64,
     eta: f64,
+    /// Unix seconds, for the Added column.
+    added: u64,
 }
 
 #[derive(Serialize)]
@@ -162,6 +164,7 @@ fn snapshot(app: &App, meter: &mut Meter, maximized: bool) -> StateView {
             error: job.error.lock().unwrap().clone(),
             speed,
             eta,
+            added: job.added,
         });
     }
     let config = app.config.lock().unwrap();
@@ -244,7 +247,7 @@ pub fn run() {
 
     let builder = WindowBuilder::new()
         .with_title(crate::APP_NAME)
-        .with_inner_size(LogicalSize::new(1020.0, 640.0))
+        .with_inner_size(LogicalSize::new(1160.0, 680.0))
         .with_min_inner_size(LogicalSize::new(760.0, 460.0))
         .with_decorations(false)
         .with_visible(false); // revealed once the page paints, so there is no white flash

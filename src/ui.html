@@ -21,7 +21,7 @@
 
   --ink: #e8e6e3;
   --ink-2: #a09d98;
-  --ink-3: #6b6864;
+  --ink-3: #8a8681;
 
   --accent: #ff7a1a;
   --accent-soft: rgba(255, 122, 26, 0.16);
@@ -229,191 +229,6 @@ body {
   border-color: var(--accent);
   box-shadow: 0 0 0 2px rgba(255, 122, 26, 0.25);
 }
-
-/* ----------------------------------------------------------------- list */
-
-#scroll { overflow-y: auto; overflow-x: hidden; padding: 2px 14px 14px; }
-
-#scroll::-webkit-scrollbar { width: 10px; }
-#scroll::-webkit-scrollbar-track { background: transparent; }
-#scroll::-webkit-scrollbar-thumb {
-  background: #313134;
-  border: 3px solid transparent;
-  background-clip: content-box;
-  border-radius: 999px;
-}
-#scroll::-webkit-scrollbar-thumb:hover { background: #3e3e42; background-clip: content-box; }
-
-#list { display: flex; flex-direction: column; gap: 7px; }
-
-.row {
-  position: relative;
-  padding: 10px 13px;
-  border: 1px solid var(--hair-soft);
-  border-radius: 5px;
-  background: var(--raise);
-  overflow: hidden;
-  transition: background 200ms var(--glide), border-color 200ms var(--glide),
-              transform 260ms var(--snap), box-shadow 260ms var(--glide);
-  animation: row-in 520ms var(--snap) backwards;
-}
-
-@keyframes row-in {
-  from { opacity: 0; transform: translateY(12px) scale(0.985); filter: blur(7px); }
-  to   { opacity: 1; transform: none; filter: none; }
-}
-
-.row.leaving {
-  animation: row-out 260ms var(--glide) forwards;
-  pointer-events: none;
-}
-@keyframes row-out {
-  to { opacity: 0; transform: translateX(26px) scale(0.97); filter: blur(5px); }
-}
-
-.row:hover { background: var(--raise-2); border-color: var(--hair); }
-.row.selected {
-  background: #221a13;
-  border-color: var(--accent);
-}
-
-/* the completion sweep, played once when a download lands */
-.row.landed::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background: linear-gradient(100deg, transparent 32%, rgba(90, 164, 105, 0.26) 50%, transparent 68%);
-  animation: sweep 900ms var(--glide);
-}
-@keyframes sweep { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
-
-.row-top { display: flex; align-items: center; gap: 10px; }
-
-.kind {
-  flex: none;
-  width: 28px;
-  height: 28px;
-  display: grid;
-  place-items: center;
-  border-radius: 4px;
-  background: #242425;
-  color: var(--ink-2);
-  transition: color 200ms var(--glide), background 200ms var(--glide);
-}
-.kind svg { width: 15px; height: 15px; }
-.row[data-status="downloading"] .kind { color: #1b0d03; background: var(--accent); }
-.row[data-status="done"] .kind { color: var(--go); background: rgba(90, 164, 105, 0.14); }
-.row[data-status="error"] .kind { color: var(--stop); background: rgba(210, 84, 75, 0.14); }
-
-.name {
-  flex: 1;
-  min-width: 0;
-  font-weight: 500;
-  font-size: 14px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.spark { flex: none; width: 64px; height: 20px; opacity: 0; transition: opacity 300ms var(--glide); }
-.row[data-status="downloading"] .spark { opacity: 1; }
-.spark path { fill: none; stroke: var(--cyan); stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; }
-
-.rate {
-  flex: none;
-  min-width: 82px;
-  text-align: right;
-  font-family: "IDM Display", system-ui, sans-serif;
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
-  color: var(--cyan);
-}
-.rate.quiet { color: var(--ink-3); }
-
-.track {
-  position: relative;
-  height: 4px;
-  margin: 9px 0 7px;
-  border-radius: 2px;
-  background: #272728;
-  overflow: hidden;
-}
-
-.fill {
-  position: absolute;
-  inset: 0 auto 0 0;
-  border-radius: 2px;
-  background: var(--accent);
-  transition: width 420ms var(--snap);
-}
-.row[data-status="paused"] .fill { background: #5c5a56; }
-.row[data-status="done"] .fill { background: var(--go); }
-.row[data-status="error"] .fill { background: var(--stop); }
-
-/* light runs along the bar only while bytes are actually moving */
-.row[data-status="downloading"] .fill::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.45), transparent);
-  animation: shimmer 1.5s linear infinite;
-}
-@keyframes shimmer { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
-
-.row[data-status="connecting"] .track::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  width: 36%;
-  border-radius: 2px;
-  background: var(--accent);
-  animation: hunt 1.25s var(--glide) infinite;
-}
-@keyframes hunt {
-  0%   { transform: translateX(-110%); }
-  100% { transform: translateX(310%); }
-}
-
-.row-bottom {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  font-size: 13px;
-  color: var(--ink-2);
-  font-variant-numeric: tabular-nums;
-}
-.dot { width: 3px; height: 3px; border-radius: 50%; background: var(--ink-3); flex: none; }
-
-.chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  margin-left: auto;
-  padding: 3px 8px;
-  border-radius: 3px;
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.01em;
-  background: #242425;
-  color: var(--ink-2);
-}
-.chip i {
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: currentColor;
-  flex: none;
-}
-.row[data-status="downloading"] .chip { background: var(--accent-soft); color: #ff9c4f; }
-.row[data-status="connecting"] .chip { background: rgba(217, 164, 65, 0.15); color: var(--amber); }
-.row[data-status="done"] .chip { background: rgba(90, 164, 105, 0.15); color: #78c089; }
-.row[data-status="error"] .chip { background: rgba(210, 84, 75, 0.15); color: #e2736b; }
-.row[data-status="downloading"] .chip i,
-.row[data-status="connecting"] .chip i { animation: throb 1.5s var(--glide) infinite; }
-@keyframes throb { 0%, 100% { opacity: 1; } 50% { opacity: 0.25; } }
-
-.why { color: var(--stop); font-size: 13px; }
 
 /* ---------------------------------------------------------- empty state */
 
@@ -684,34 +499,6 @@ body.maxed .grip { display: none; }
   outline-offset: 2px;
 }
 
-/* A row should feel like it lifts toward the cursor, not just change colour. */
-.row {
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.22);
-  transition: background 200ms var(--glide), border-color 200ms var(--glide),
-              box-shadow 260ms var(--snap), transform 260ms var(--snap);
-}
-.row:hover { transform: translateY(-1px); box-shadow: 0 8px 22px rgba(0, 0, 0, 0.34); }
-.row.selected { box-shadow: 0 6px 18px rgba(0, 0, 0, 0.4); }
-.row:active { transform: translateY(0) scale(0.998); transition-duration: 80ms; }
-
-/* The progress bar is the thing people actually watch, so it gets the care:
-   a lit edge, and a slow sheen that only moves while bytes do. */
-.track { box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.45); overflow: hidden; }
-.fill {
-  background: linear-gradient(90deg, #f0700f 0%, var(--accent) 55%, #ffa054 100%);
-  transition: width 320ms var(--glide);
-}
-.row[data-status="downloading"] .fill::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(100deg, transparent 20%, rgba(255, 255, 255, 0.28) 50%, transparent 80%);
-  animation: sheen 1.9s linear infinite;
-}
-@keyframes sheen { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
-.row[data-status="done"] .fill { background: linear-gradient(90deg, #4c9159, var(--go)); box-shadow: none; }
-.row[data-status="error"] .fill { background: linear-gradient(90deg, #b8463e, var(--stop)); box-shadow: none; }
-
 /* Panels that arrive: a little depth and a little travel, never a pop. */
 #drawer { box-shadow: -28px 0 64px rgba(0, 0, 0, 0.62); }
 #picker { box-shadow: 0 32px 80px rgba(0, 0, 0, 0.66), inset 0 1px 0 rgba(255, 255, 255, 0.05); }
@@ -729,40 +516,6 @@ body.maxed .grip { display: none; }
   .row:hover, .p-row:hover { transform: none; }
 }
 
-/* The segment view: one lane per connection, where it is in the file. */
-.track { height: 6px; }
-.segs { position: absolute; inset: 0; }
-.segs i {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  background: rgba(255, 255, 255, 0.055);
-  box-shadow: inset 1px 0 0 rgba(10, 10, 11, 0.9);
-}
-.segs i:first-child { box-shadow: none; }
-.segs b {
-  display: block;
-  height: 100%;
-  background: var(--accent);
-  transition: width 240ms var(--glide);
-}
-.row[data-status="paused"] .segs b { background: #6c6963; }
-/* the aggregate stays underneath as a wash, so the bar still reads at a glance */
-.track.split .fill { opacity: 0.22; }
-
-/* A failure explains itself on its own line instead of in a clipped chip. */
-.why {
-  margin: 7px 0 0;
-  padding: 7px 10px;
-  border-left: 2px solid var(--stop);
-  border-radius: 0 4px 4px 0;
-  background: rgba(210, 84, 75, 0.09);
-  color: #e6a9a3;
-  font-size: 12.5px;
-  line-height: 1.5;
-}
-.why[hidden] { display: none; }
-
 #p-note { font-size: 12px; color: var(--ink-2); max-width: 330px; line-height: 1.45; }
 #empty p b { color: var(--ink-2); font-weight: 600; }
 
@@ -770,16 +523,6 @@ body.maxed .grip { display: none; }
    breaking "Add URL" over two lines and growing the bar. */
 .tool, .icon-tool { white-space: nowrap; flex: none; }
 #toolbar { flex-wrap: nowrap; overflow: hidden; }
-
-/* A failure with nothing downloaded has no progress to show; an empty bar
-   above the reason is just noise. */
-.row[data-status="error"] .track { display: none; }
-
-/* The rate graph is a glance, not a readout: calm it down so the row's
-   type stays the loudest thing in it. */
-.spark { opacity: 0.45; }
-.spark path { stroke-width: 1.2; stroke-linejoin: round; stroke-linecap: round; }
-.row[data-status="downloading"] .spark { opacity: 0.7; }
 
 /* --------------------------------------------------- glow and openings
    Accent light, asked for by name. Kept to things that are actually live or
@@ -796,22 +539,6 @@ body.maxed .grip { display: none; }
 .tool:focus-visible, .icon-tool:focus-visible {
   box-shadow: 0 0 0 3px rgba(255, 122, 26, 0.3), 0 0 18px rgba(255, 122, 26, 0.35);
 }
-
-/* the bar glows only while bytes are moving, and fades when they stop */
-.row[data-status="downloading"] .fill,
-.row[data-status="downloading"] .segs b {
-  box-shadow: 0 0 10px rgba(255, 122, 26, 0.55);
-}
-.row[data-status="downloading"] .track {
-  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.45), 0 0 14px rgba(255, 122, 26, 0.16);
-}
-.row[data-status="done"] .fill { box-shadow: 0 0 10px rgba(90, 164, 105, 0.45); }
-.row.selected {
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.4), 0 0 0 1px rgba(255, 122, 26, 0.35),
-              0 0 22px rgba(255, 122, 26, 0.16);
-}
-.row[data-status="downloading"] .chip { box-shadow: 0 0 14px rgba(255, 122, 26, 0.22); }
-#pulse { box-shadow: 0 0 10px rgba(255, 122, 26, 0.6); }
 
 /* Add URL: the bar does not just appear, it comes down and settles. */
 #composer > div { overflow: hidden; }
@@ -868,6 +595,264 @@ body.maxed .grip { display: none; }
     transform: none;
   }
 }
+/* ------------------------------------------------------ the IDM layout
+   The shape people already know from Internet Download Manager -- big icon
+   toolbar, categories on the left, one line per file -- drawn in this app's
+   own dark-and-orange. */
+
+/* toolbar: icon over label, like IDM, but flat and lit on hover */
+#toolbar { gap: 2px; padding: 8px 10px; border-bottom: 1px solid var(--hair); background: var(--base); }
+.tb {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 70px;
+  height: 58px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ink-2);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: background 150ms var(--glide), color 150ms var(--glide), border-color 150ms var(--glide);
+}
+.tb svg { width: 22px; height: 22px; color: var(--ink); transition: color 150ms var(--glide), transform 220ms var(--snap); }
+.tb:hover:not(:disabled) { background: var(--raise-2); border-color: var(--hair); color: var(--ink); }
+.tb:hover:not(:disabled) svg { transform: translateY(-1px); }
+.tb:active:not(:disabled) { transform: scale(0.96); }
+.tb:disabled { opacity: 0.32; }
+.tb.primary svg { color: var(--accent); filter: drop-shadow(0 0 8px rgba(255, 122, 26, 0.45)); }
+.tb.primary { color: var(--ink); }
+.tb[data-tone="go"] svg { color: var(--go); }
+.tb[data-tone="stop"] svg { color: var(--stop); }
+.tb:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.sep { flex: none; width: 1px; height: 38px; margin: 0 6px; background: var(--hair); }
+
+#search {
+  flex: 0 1 220px;
+  min-width: 120px;
+  height: 32px;
+  padding: 0 11px;
+  border: 1px solid var(--hair);
+  border-radius: 6px;
+  background: #0e0e0f;
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  -webkit-user-select: text;
+  user-select: text;
+}
+#search::placeholder { color: var(--ink-3); }
+#search:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+#composer form { margin-top: 10px; }
+
+/* body: categories | list */
+#main { display: grid; grid-template-columns: 196px 1fr; min-height: 0; }
+
+#side {
+  overflow-y: auto;
+  padding: 10px 8px;
+  border-right: 1px solid var(--hair);
+  background: var(--void);
+}
+.side-h {
+  padding: 4px 10px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+.cat {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  height: 30px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--ink-2);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  transition: background 140ms var(--glide), color 140ms var(--glide);
+}
+.cat svg { flex: none; width: 15px; height: 15px; color: var(--ink-3); }
+.cat .n { margin-left: auto; font-size: 11px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.cat:hover { background: var(--raise); color: var(--ink); }
+.cat.on { background: var(--accent-soft); color: var(--ink); box-shadow: inset 2px 0 0 var(--accent); }
+.cat.on svg { color: var(--accent); }
+.cat.child { padding-left: 30px; height: 27px; }
+.cat:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+/* the list */
+#scroll { position: relative; overflow: auto; min-width: 0; }
+#scroll::-webkit-scrollbar { width: 10px; height: 10px; }
+#scroll::-webkit-scrollbar-track { background: transparent; }
+#scroll::-webkit-scrollbar-thumb {
+  background: #313134;
+  border: 3px solid transparent;
+  background-clip: content-box;
+  border-radius: 999px;
+}
+
+#grid { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 13px; }
+#grid th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  height: 32px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--hair);
+  background: var(--raise);
+  color: var(--ink-2);
+  font-weight: 500;
+  font-size: 12px;
+  text-align: left;
+  white-space: nowrap;
+  transition: color 140ms var(--glide);
+}
+#grid th + th { box-shadow: inset 1px 0 0 var(--hair-soft); }
+#grid th:hover { color: var(--ink); }
+#grid th[aria-sort]::after { content: ""; display: inline-block; margin-left: 6px; border: 4px solid transparent; vertical-align: 1px; }
+#grid th[aria-sort="ascending"]::after { border-bottom-color: var(--accent); vertical-align: 3px; }
+#grid th[aria-sort="descending"]::after { border-top-color: var(--accent); vertical-align: -1px; }
+#grid .num { text-align: right; }
+th.c-size { width: 92px; }
+th.c-status { width: 172px; }
+th.c-eta { width: 96px; }
+th.c-rate { width: 108px; }
+th.c-added { width: 150px; }
+
+.row td {
+  height: 34px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--hair-soft);
+  color: var(--ink-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+  transition: background 120ms var(--glide);
+}
+.row { animation: row-in 360ms var(--snap) backwards; }
+@keyframes row-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.row:nth-child(even) td { background: rgba(255, 255, 255, 0.012); }
+.row:hover td { background: var(--raise); }
+.row.selected td { background: #2a1d12; color: var(--ink); }
+.row.selected td:first-child { box-shadow: inset 2px 0 0 var(--accent); }
+
+.fname { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.fname .name { overflow: hidden; text-overflow: ellipsis; color: var(--ink); }
+.ext {
+  flex: none;
+  width: 34px;
+  height: 20px;
+  display: grid;
+  place-items: center;
+  border-radius: 4px;
+  background: #262628;
+  color: var(--ink-2);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.ext[data-cat="video"] { background: rgba(170, 110, 240, 0.16); color: #c3a0f5; }
+.ext[data-cat="music"] { background: rgba(80, 180, 220, 0.15); color: #84cbe6; }
+.ext[data-cat="compressed"] { background: rgba(217, 164, 65, 0.16); color: #e2bb6c; }
+.ext[data-cat="programs"] { background: rgba(90, 164, 105, 0.16); color: #86c493; }
+.ext[data-cat="documents"] { background: rgba(230, 110, 100, 0.15); color: #ec9d95; }
+.why { display: block; margin-top: 1px; font-size: 11.5px; color: #e2736b; overflow: hidden; text-overflow: ellipsis; }
+.row:has(.why:not([hidden])) td { height: 44px; }
+.why[hidden] { display: none; }
+
+/* status: a percentage over a thin bar, and the connections drawn in it */
+.stat { display: flex; flex-direction: column; gap: 4px; }
+.stat-text { font-size: 12.5px; }
+.row[data-status="downloading"] .stat-text { color: #ff9c4f; }
+.row[data-status="connecting"] .stat-text { color: var(--amber); }
+.row[data-status="done"] .stat-text { color: #78c089; }
+.row[data-status="error"] .stat-text { color: #e2736b; }
+.track {
+  position: relative;
+  height: 4px;
+  border-radius: 2px;
+  background: #29292b;
+  overflow: hidden;
+  box-shadow: inset 0 1px 1px rgba(0, 0, 0, 0.4);
+}
+.row[data-status="done"] .track,
+.row[data-status="error"] .track,
+.row[data-status="queued"] .track { display: none; }
+.fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: 2px;
+  background: linear-gradient(90deg, #f0700f, var(--accent) 55%, #ffa054);
+  transition: width 320ms var(--glide);
+}
+.row[data-status="paused"] .fill { background: #5c5a56; }
+.row[data-status="downloading"] .fill { box-shadow: 0 0 8px rgba(255, 122, 26, 0.55); }
+.row[data-status="downloading"] .fill::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, transparent 20%, rgba(255, 255, 255, 0.3) 50%, transparent 80%);
+  animation: sheen 1.9s linear infinite;
+}
+@keyframes sheen { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
+.row[data-status="connecting"] .track::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 36%;
+  background: var(--amber);
+  animation: hunt 1.25s var(--glide) infinite;
+}
+@keyframes hunt { from { transform: translateX(-110%); } to { transform: translateX(310%); } }
+.segs { position: absolute; inset: 0; }
+.segs i { position: absolute; top: 0; bottom: 0; background: rgba(255, 255, 255, 0.05); box-shadow: inset 1px 0 0 rgba(10, 10, 11, 0.9); }
+.segs i:first-child { box-shadow: none; }
+.segs b { display: block; height: 100%; background: var(--accent); transition: width 240ms var(--glide); }
+.row[data-status="paused"] .segs b { background: #6c6963; }
+.track.split .fill { opacity: 0.22; }
+.rate-cell { color: var(--accent) !important; }
+
+#empty {
+  position: absolute;
+  inset: 32px 0 0;
+  height: auto;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 14px;
+  text-align: center;
+  padding: 20px;
+}
+
+/* narrow windows lose the least important columns first */
+@media (max-width: 1060px) { .c-added { display: none; } }
+@media (max-width: 880px) {
+  #main { grid-template-columns: 160px 1fr; }
+  .c-eta { display: none; }
+  .tb { min-width: 58px; }
+  #search { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .row, .tb svg { animation: none !important; transition: none !important; }
+}
 </style>
 </head>
 <body>
@@ -905,6 +890,30 @@ body.maxed .grip { display: none; }
   <symbol id="i-alert" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
     <circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5"/><path d="M12 16.3h.01"/>
   </symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round">
+    <rect x="6" y="6" width="12" height="12" rx="2"/>
+  </symbol>
+  <symbol id="i-stopall" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round">
+    <rect x="3.5" y="7.5" width="10" height="10" rx="1.8"/><path d="M8 4.5h9.5a2 2 0 0 1 2 2V16"/>
+  </symbol>
+  <symbol id="i-sweep" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="m3 12 4 4 8-8"/><path d="M14 16h7"/><path d="M17 12h4"/><path d="M20 8h1"/>
+  </symbol>
+  <symbol id="i-stack" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="m12 3 9 5-9 5-9-5Z"/><path d="m3 13 9 5 9-5"/>
+  </symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>
+  </symbol>
+  <symbol id="i-music" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/>
+  </symbol>
+  <symbol id="i-video" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="3" y="5" width="13" height="14" rx="2"/><path d="m16 10 5-3v10l-5-3"/>
+  </symbol>
+  <symbol id="i-app" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18"/><path d="M7 6.5h.01"/>
+  </symbol>
   <symbol id="i-min" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M2.5 6h7"/></symbol>
   <symbol id="i-max" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="2.5" y="2.5" width="7" height="7" rx="1.3"/></symbol>
   <symbol id="i-restore" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.3">
@@ -934,16 +943,18 @@ body.maxed .grip { display: none; }
 
   <div>
     <div id="toolbar">
-      <button class="tool primary" id="t-add"><svg><use href="#i-plus"/></svg>Add URL</button>
-      <button class="tool" id="t-pause" disabled><svg><use href="#i-pause"/></svg>Pause</button>
-      <button class="tool" id="t-resume" disabled><svg><use href="#i-play"/></svg>Resume</button>
-      <button class="tool" id="t-remove" disabled><svg><use href="#i-trash"/></svg>Remove</button>
+      <button class="tb primary" id="t-add" title="Add a link (Ctrl+N)"><svg><use href="#i-plus"/></svg>Add URL</button>
+      <button class="tb" id="t-resume" data-tone="go" disabled><svg><use href="#i-play"/></svg>Resume</button>
+      <button class="tb" id="t-pause" data-tone="stop" disabled><svg><use href="#i-stop"/></svg>Stop</button>
+      <button class="tb" id="t-stop-all" disabled><svg><use href="#i-stopall"/></svg>Stop All</button>
+      <span class="sep"></span>
+      <button class="tb" id="t-remove" disabled title="Remove (Delete). An unfinished file is deleted with it"><svg><use href="#i-trash"/></svg>Delete</button>
+      <button class="tb" id="t-clear" title="Remove finished and failed rows. Files you downloaded are kept"><svg><use href="#i-sweep"/></svg>Delete Completed</button>
+      <span class="sep"></span>
+      <button class="tb" id="t-settings"><svg><use href="#i-gear"/></svg>Options</button>
+      <button class="tb" id="t-folder" title="Open download folder"><svg><use href="#i-folder"/></svg>Folder</button>
       <span class="spacer"></span>
-      <button class="tool" id="t-select-all" title="Select every download (Ctrl+A)"><svg><use href="#i-check"/></svg>Select all</button>
-      <button class="tool" id="t-clear" title="Remove finished and failed rows. Files you downloaded are kept"><svg><use href="#i-check"/></svg>Clear finished</button>
-      <span class="spacer"></span>
-      <button class="icon-tool" id="t-folder" title="Open download folder"><svg><use href="#i-folder"/></svg></button>
-      <button class="icon-tool" id="t-settings" title="Settings"><svg><use href="#i-gear"/></svg></button>
+      <input id="search" type="search" spellcheck="false" placeholder="Search downloads" aria-label="Search downloads">
     </div>
 
     <div id="composer">
@@ -957,12 +968,36 @@ body.maxed .grip { display: none; }
     </div>
   </div>
 
-  <div id="scroll">
-    <div id="list"></div>
-    <div id="empty">
-      <svg><use href="#i-empty"/></svg>
-      <h1>Nothing downloading</h1>
-      <p>Start a download in your browser and it lands here by itself. Paste a link with <b>Add URL</b>, or click the <b>IDM-lite button in Chrome</b> and Scan a page to pull every file off it at once.</p>
+  <div id="main">
+    <nav id="side" aria-label="Categories">
+      <div class="side-h">Categories</div>
+      <button class="cat on" data-cat="all"><svg><use href="#i-folder"/></svg>All Downloads<span class="n"></span></button>
+      <button class="cat child" data-cat="compressed"><svg><use href="#i-stack"/></svg>Compressed<span class="n"></span></button>
+      <button class="cat child" data-cat="documents"><svg><use href="#i-file"/></svg>Documents<span class="n"></span></button>
+      <button class="cat child" data-cat="music"><svg><use href="#i-music"/></svg>Music<span class="n"></span></button>
+      <button class="cat child" data-cat="programs"><svg><use href="#i-app"/></svg>Programs<span class="n"></span></button>
+      <button class="cat child" data-cat="video"><svg><use href="#i-video"/></svg>Video<span class="n"></span></button>
+      <button class="cat" data-cat="unfinished"><svg><use href="#i-clock"/></svg>Unfinished<span class="n"></span></button>
+      <button class="cat" data-cat="finished"><svg><use href="#i-check"/></svg>Finished<span class="n"></span></button>
+    </nav>
+
+    <div id="scroll">
+      <table id="grid">
+        <thead><tr>
+          <th data-key="name">File Name</th>
+          <th class="c-size num" data-key="total">Size</th>
+          <th class="c-status" data-key="status">Status</th>
+          <th class="c-eta num" data-key="eta">Time left</th>
+          <th class="c-rate num" data-key="speed">Transfer rate</th>
+          <th class="c-added" data-key="added" aria-sort="descending">Added</th>
+        </tr></thead>
+        <tbody id="list"></tbody>
+      </table>
+      <div id="empty">
+        <svg><use href="#i-empty"/></svg>
+        <h1>Nothing downloading</h1>
+        <p>Start a download in your browser and it lands here by itself. Paste a link with <b>Add URL</b>, or click the <b>IDM-lite button in Chrome</b> and Scan a page to pull every file off it at once.</p>
+      </div>
     </div>
   </div>
 
@@ -1058,48 +1093,67 @@ function duration(s) {
   return `${Math.floor(s / 3600)}h ${Math.round((s % 3600) / 60)}m left`;
 }
 const LABEL = {
-  queued: "Queued", connecting: "Connecting", downloading: "Downloading",
+  queued: "Queued", connecting: "Connecting…", downloading: "Downloading",
   paused: "Paused", done: "Complete", error: "Failed",
 };
-const GLYPH = { done: "#i-check", error: "#i-alert" };
+
+// what IDM files each download under, by extension
+const KINDS = {
+  compressed: /^(zip|rar|7z|tar|gz|tgz|bz2|xz|zst|cab|arj|lz|lzma|r\d\d)$/,
+  documents: /^(pdf|docx?|xlsx?|pptx?|odt|ods|odp|rtf|txt|csv|epub|mobi|djvu|md)$/,
+  music: /^(mp3|flac|wav|aac|m4a|ogg|opus|wma|alac|aiff?)$/,
+  programs: /^(exe|msi|msix|apk|xapk|dmg|pkg|deb|rpm|appimage|iso|img|bin|jar)$/,
+  video: /^(mp4|mkv|avi|mov|webm|wmv|flv|m4v|ts|mpe?g|3gp)$/,
+};
+function extOf(name) {
+  const m = /\.([a-z0-9]{1,8})$/i.exec(name || "");
+  return m ? m[1].toLowerCase() : "";
+}
+function kindOf(job) {
+  const ext = extOf(job.name || job.url.split(/[?#]/)[0]);
+  for (const k in KINDS) if (KINDS[k].test(ext)) return k;
+  return "";
+}
+const UNFINISHED = new Set(["queued", "connecting", "downloading", "paused", "error"]);
+function inCategory(job, cat) {
+  if (cat === "all") return true;
+  if (cat === "finished") return job.status === "done";
+  if (cat === "unfinished") return UNFINISHED.has(job.status);
+  return kindOf(job) === cat;
+}
 
 let selection = new Set();
-let history = new Map();   // id -> recent speed samples, for the sparkline
-let landed = new Set();    // ids that already played the completion sweep
-let rows = new Map();      // id -> element
-let snapshot = [];
+let rows = new Map();      // id -> <tr>
+let snapshot = [];         // every job, as the app last sent them
+let shown = [];            // the ones on screen, in screen order
 let drawerOpen = false;
 let anchor = null;         // where a shift-click measures from
+let category = "all";
+let query = "";
+let sort = { key: "added", dir: -1 };
 
-function sparkline(samples) {
-  if (samples.length < 2) return "";
-  const w = 64, h = 20, peak = Math.max(...samples, 1);
-  return samples
-    .map((v, i) => `${i ? "L" : "M"}${((i / (samples.length - 1)) * w).toFixed(1)},${(h - 2 - (v / peak) * (h - 4)).toFixed(1)}`)
-    .join(" ");
+function when(secs) {
+  if (!secs) return "";
+  const d = new Date(secs * 1000), now = new Date();
+  const time = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  return d.toDateString() === now.toDateString()
+    ? time
+    : d.toLocaleDateString([], { month: "short", day: "numeric" }) + " " + time;
 }
 
 function build(job) {
-  const el = document.createElement("div");
+  const el = document.createElement("tr");
   el.className = "row";
   el.dataset.id = job.id;
   el.innerHTML = `
-    <div class="row-top">
-      <span class="kind"><svg><use href="#i-file"/></svg></span>
-      <span class="name"></span>
-      <svg class="spark" viewBox="0 0 64 20" preserveAspectRatio="none"><path/></svg>
-      <span class="rate"></span>
-    </div>
-    <div class="track"><span class="fill"></span></div>
-    <div class="row-bottom">
-      <span class="got"></span>
-      <span class="dot"></span>
-      <span class="eta"></span>
-      <span class="chip"><i></i><span class="chip-text"></span></span>
-    </div>
-    <p class="why"></p>`;
+    <td><div class="fname"><span class="ext"></span><div style="min-width:0"><div class="name"></div><span class="why" hidden></span></div></div></td>
+    <td class="c-size num size"></td>
+    <td class="c-status"><div class="stat"><span class="stat-text"></span><div class="track"><span class="fill"></span></div></div></td>
+    <td class="c-eta num eta"></td>
+    <td class="c-rate num rate"></td>
+    <td class="c-added added"></td>`;
   el.addEventListener("click", (e) => {
-    const order = snapshot.map((j) => j.id);
+    const order = shown.map((j) => j.id);
     if (e.shiftKey && anchor !== null && order.includes(anchor)) {
       // click, then shift-click: everything between, the way a file list does it
       const from = order.indexOf(anchor);
@@ -1123,9 +1177,11 @@ function build(job) {
 function paintSelection() {
   for (const [id, el] of rows) el.classList.toggle("selected", selection.has(id));
   const picked = [...selection].map((id) => snapshot.find((j) => j.id === id)).filter(Boolean);
-  $("#t-pause").disabled = !picked.some((j) => ["queued", "connecting", "downloading"].includes(j.status));
+  const running = (j) => ["queued", "connecting", "downloading"].includes(j.status);
+  $("#t-pause").disabled = !picked.some(running);
   $("#t-resume").disabled = !picked.some((j) => ["paused", "error"].includes(j.status));
   $("#t-remove").disabled = picked.length === 0;
+  $("#t-stop-all").disabled = !snapshot.some(running);
 }
 
 /**
@@ -1169,82 +1225,96 @@ function paintSegments(el, job) {
 
 function update(el, job) {
   el.dataset.status = job.status;
-  el.querySelector(".name").textContent = job.name || "Resolving…";
-  el.querySelector(".kind use").setAttribute("href", GLYPH[job.status] || "#i-file");
-
-  const samples = history.get(job.id) || [];
-  if (job.status === "downloading") {
-    samples.push(job.speed);
-    if (samples.length > 40) samples.shift();
-    history.set(job.id, samples);
-  }
-  el.querySelector(".spark path").setAttribute("d", sparkline(samples));
-
-  const rate = el.querySelector(".rate");
-  rate.textContent = job.speed > 0 ? `${bytes(job.speed)}/s` : "";
-  rate.classList.toggle("quiet", !(job.speed > 0));
+  const name = job.name || "Resolving…";
+  el.querySelector(".name").textContent = name;
+  const ext = el.querySelector(".ext");
+  ext.textContent = extOf(job.name).slice(0, 4) || "file";
+  ext.dataset.cat = kindOf(job);
 
   const pct = job.total ? Math.min(100, (job.done / job.total) * 100) : (job.status === "done" ? 100 : 0);
   el.querySelector(".fill").style.width = `${pct}%`;
+  el.querySelector(".size").textContent = job.total ? bytes(job.total) : (job.done ? bytes(job.done) : "");
 
-  el.querySelector(".got").textContent = job.total
-    ? `${bytes(job.done)} of ${bytes(job.total)} · ${Math.round(pct)}%`
-    : (job.done ? bytes(job.done) : "Unknown size");
+  let text = LABEL[job.status] || job.status;
+  if ((job.status === "downloading" || job.status === "paused") && job.total) {
+    text = `${job.status === "paused" ? "Paused · " : ""}${pct.toFixed(pct < 10 ? 2 : 1)}%`;
+  } else if (job.status === "downloading" && job.done) {
+    text = bytes(job.done);
+  }
+  el.querySelector(".stat-text").textContent = text;
 
-  const eta = el.querySelector(".eta");
   const left = job.status === "downloading" ? duration(job.eta) : null;
-  eta.textContent = left || "";
-  el.querySelector(".dot").style.display = left ? "" : "none";
+  el.querySelector(".eta").textContent = left ? left.replace(" left", "") : "";
+  el.querySelector(".rate").textContent = job.speed > 0 ? `${bytes(job.speed)}/s` : "";
+  el.querySelector(".rate").classList.toggle("rate-cell", job.speed > 0);
+  el.querySelector(".added").textContent = when(job.added);
 
-  el.querySelector(".chip-text").textContent = LABEL[job.status] || job.status;
-
-  // The reason is the useful part and it is a sentence, not a chip: give it a
-  // line of its own rather than cutting it off at 48 characters.
+  // the reason is the useful part of a failure: under the name, not cut off
   const why = el.querySelector(".why");
   why.textContent = job.status === "error" ? job.error || "" : "";
   why.hidden = !why.textContent;
+  el.title = why.textContent ? `${name}\n${why.textContent}` : name;
 
   paintSegments(el, job);
+}
 
-  if (job.status === "done" && !landed.has(job.id)) {
-    landed.add(job.id);
-    el.classList.add("landed");
-    setTimeout(() => el.classList.remove("landed"), 950);
+const STATUS_ORDER = { downloading: 0, connecting: 1, queued: 2, paused: 3, error: 4, done: 5 };
+function compare(a, b) {
+  const k = sort.key;
+  let x = a[k], y = b[k];
+  if (k === "name") { x = (x || "").toLowerCase(); y = (y || "").toLowerCase(); }
+  if (k === "status") { x = STATUS_ORDER[x] ?? 9; y = STATUS_ORDER[y] ?? 9; }
+  if (x < y) return -sort.dir;
+  if (x > y) return sort.dir;
+  return b.id - a.id;
+}
+
+function render() {
+  const q = query.toLowerCase();
+  shown = snapshot
+    .filter((j) => inCategory(j, category))
+    .filter((j) => !q || (j.name || "").toLowerCase().includes(q) || j.url.toLowerCase().includes(q))
+    .sort(compare);
+  const list = $("#list");
+  shown.forEach((job, i) => {
+    let el = rows.get(job.id);
+    if (!el) {
+      el = build(job);
+      rows.set(job.id, el);
+    }
+    update(el, job);
+    // only move what is out of place: moving a row restarts its animation
+    if (list.children[i] !== el) list.insertBefore(el, list.children[i] || null);
+  });
+  while (list.children.length > shown.length) list.lastChild.remove();
+
+  for (const cat of document.querySelectorAll(".cat")) {
+    const n = snapshot.filter((j) => inCategory(j, cat.dataset.cat)).length;
+    cat.querySelector(".n").textContent = n || "";
   }
+  const empty = $("#empty");
+  empty.style.display = shown.length ? "none" : "";
+  empty.querySelector("h1").textContent = snapshot.length ? "Nothing here" : "Nothing downloading";
+  empty.querySelector("p").style.display = snapshot.length ? "none" : "";
+  paintSelection();
 }
 
 window.__state = (state) => {
   snapshot = state.jobs;
   $("#t-clear").disabled = !state.jobs.some((j) => j.status === "done" || j.status === "error");
-  const seen = new Set();
-
-  state.jobs.forEach((job, i) => {
-    seen.add(job.id);
-    let el = rows.get(job.id);
-    if (!el) {
-      el = build(job);
-      el.style.animationDelay = `${Math.min(i, 8) * 45}ms`;
-      rows.set(job.id, el);
-      const list = $("#list");
-      list.insertBefore(el, list.children[i] || null);
-    }
-    update(el, job);
-  });
-
+  const live = new Set(state.jobs.map((j) => j.id));
   for (const [id, el] of [...rows]) {
-    if (seen.has(id)) continue;
+    if (live.has(id)) continue;
     rows.delete(id);
     selection.delete(id);
-    history.delete(id);
-    el.classList.add("leaving");
-    setTimeout(() => el.remove(), 280);
+    el.remove();
   }
+  render();
 
-  $("#empty").style.display = state.jobs.length ? "none" : "";
   $("#pulse").classList.toggle("live", state.active > 0);
   $("#total").textContent = state.active
     ? `${state.active} downloading · ${bytes(state.rate)}/s`
-    : "Idle";
+    : `${state.jobs.length} download${state.jobs.length === 1 ? "" : "s"} · Idle`;
   $("#where").textContent = state.dir;
   document.body.classList.toggle("maxed", state.maximized);
   $("#btn-max").firstElementChild.firstElementChild
@@ -1256,8 +1326,27 @@ window.__state = (state) => {
     $("#s-par").value = state.parallel;
     $("#s-auto").setAttribute("aria-checked", String(state.autostart));
   }
-  paintSelection();
 };
+
+// categories, search, sorting: all on the page, nothing asked of the app
+document.querySelectorAll(".cat").forEach((btn) =>
+  btn.addEventListener("click", () => {
+    category = btn.dataset.cat;
+    document.querySelectorAll(".cat").forEach((b) => b.classList.toggle("on", b === btn));
+    selection.clear();
+    render();
+  })
+);
+$("#search").addEventListener("input", (e) => { query = e.target.value.trim(); render(); });
+document.querySelectorAll("#grid th").forEach((th) =>
+  th.addEventListener("click", () => {
+    const key = th.dataset.key;
+    sort = { key, dir: sort.key === key ? -sort.dir : (key === "name" ? 1 : -1) };
+    document.querySelectorAll("#grid th").forEach((h) =>
+      h === th ? h.setAttribute("aria-sort", sort.dir > 0 ? "ascending" : "descending") : h.removeAttribute("aria-sort"));
+    render();
+  })
+);
 
 // window chrome
 $("#titlebar").addEventListener("mousedown", (e) => {
@@ -1280,10 +1369,7 @@ const ids = () => [...selection];
 $("#t-pause").onclick = () => send({ cmd: "pause", ids: ids() });
 $("#t-resume").onclick = () => send({ cmd: "resume", ids: ids() });
 $("#t-remove").onclick = () => { send({ cmd: "remove", ids: ids() }); selection.clear(); };
-$("#t-select-all").onclick = () => {
-  selection = new Set(snapshot.map((j) => j.id));
-  paintSelection();
-};
+$("#t-stop-all").onclick = () => send({ cmd: "pause", ids: snapshot.map((j) => j.id) });
 $("#t-clear").onclick = () => {
   send({ cmd: "clear-finished" });
   selection.clear();
@@ -1302,7 +1388,7 @@ $("#add-form").onsubmit = (e) => {
   const url = $("#url").value.trim();
   if (!/^https?:\/\//i.test(url)) {
     $("#url").focus();
-    $("#url").style.borderColor = "var(--rose)";
+    $("#url").style.borderColor = "var(--stop)";
     setTimeout(() => ($("#url").style.borderColor = ""), 1100);
     return;
   }
@@ -1424,11 +1510,13 @@ $("#s-save").onclick = () => {
 
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") { openComposer(false); openDrawer(false); openPicker(false); }
+  // keys typed into a field are text, not commands for the list
+  if (e.target.closest("input")) return;
   if (e.key === "Delete" && selection.size) { send({ cmd: "remove", ids: ids() }); selection.clear(); }
   if (e.ctrlKey && e.key.toLowerCase() === "n") { e.preventDefault(); openComposer(true); }
   if (e.ctrlKey && e.key.toLowerCase() === "a") {
     e.preventDefault();
-    selection = new Set(snapshot.map((j) => j.id));
+    selection = new Set(shown.map((j) => j.id));
     paintSelection();
   }
 });

@@ -6,14 +6,14 @@
 
 Your browser fetches on one connection and gives up when it drops. IDM-lite splits the file across many connections, reconnects the ones that die, and hands you the finished thing.
 
-[![Download](https://img.shields.io/badge/Download-v1.0.5-ff7a1a?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/tovaisme/idm-lite/releases/latest)
+[![Download](https://img.shields.io/badge/Download-v1.0.6-ff7a1a?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/tovaisme/idm-lite/releases/latest)
 [![License](https://img.shields.io/badge/License-MIT-5aa469?style=for-the-badge)](LICENSE)
 [![Size](https://img.shields.io/badge/Single%20exe-1.9%20MB-444?style=for-the-badge)](https://github.com/tovaisme/idm-lite/releases/latest)
 [![Rust](https://img.shields.io/badge/Built%20with-Rust-d2544b?style=for-the-badge&logo=rust&logoColor=white)](https://www.rust-lang.org)
 
 **[tovaisme.github.io/idm-lite](https://tovaisme.github.io/idm-lite/)**
 
-![IDM-lite downloading a file across sixteen connections](docs/app.png)
+![The IDM-lite window: icon toolbar, categories on the left, a list of downloads with size, status, time left and transfer rate](docs/app.png)
 
 </div>
 
@@ -29,14 +29,23 @@ A browser extension watches your downloads. The moment one starts, it hands the 
 | One slow connection | everything waits for it | its work gets handed to idle connections |
 | Install footprint | n/a | one 1.9 MB exe, no runtime |
 
+## The window
+
+If you have used Internet Download Manager you already know where everything is: a row of big icon buttons along the top, categories down the left, and one line per file. It is drawn in IDM-lite's own dark and orange rather than copied.
+
+* **Toolbar**: Add URL, Resume, Stop, Stop All, Delete, Delete Completed, Options and the download folder. Ctrl+N adds a link, Delete removes the selection, Ctrl+A selects everything in view.
+* **Categories**: All Downloads, split by file type into Compressed, Documents, Music, Programs and Video, plus Unfinished and Finished. Each shows how many it holds.
+* **The list**: File Name, Size, Status, Time left, Transfer rate and Added. Click a heading to sort by it, click again to flip it. While a file downloads, its status bar shows every connection where it is in the file.
+* **Search** filters the list by name or link as you type. A failed download says why on the line under its name.
+
 ## Install
 
 | You have | Take | Installs to |
 |---|---|---|
-| Windows 10 or 11 | `IDM-lite-Setup-1.0.5.exe` | `%LOCALAPPDATA%\Programs\IDM-lite` |
-| macOS 10.15+ | `IDM-lite-1.0.5.dmg`, drag to Applications | `/Applications` |
-| Debian, Ubuntu, Mint | `idm-lite_1.0.4_amd64.deb` via `sudo apt install ./...` | `/usr/bin`, `/usr/share/idm-lite` |
-| Any other Linux | `idm-lite-1.0.5-linux-x86_64.tar.gz`, run `install.sh` | `~/.local` |
+| Windows 10 or 11 | `IDM-lite-Setup-1.0.6.exe` | `%LOCALAPPDATA%\Programs\IDM-lite` |
+| macOS 10.15+ | `IDM-lite-1.0.6.dmg`, drag to Applications | `/Applications` |
+| Debian, Ubuntu, Mint | `idm-lite_1.0.6_amd64.deb` via `sudo apt install ./...` | `/usr/bin`, `/usr/share/idm-lite` |
+| Any other Linux | `idm-lite-1.0.6-linux-x86_64.tar.gz`, run `install.sh` | `~/.local` |
 
 All from **[the latest release](https://github.com/tovaisme/idm-lite/releases/latest)**. No admin rights anywhere: the Windows installer and the Linux tarball install for your user only.
 
@@ -183,6 +192,8 @@ IDM-lite.exe                             the app, its own process
 
 The app is a separate process from the browser, so closing the browser never interrupts a transfer. The extension hands a download over *before* cancelling it in Chrome, so if the app cannot be reached your browser simply keeps the download.
 
+Each capture is answered on its own thread, so a slow server or a connection that never speaks cannot hold up the ones behind it. The extension runs at most four hand-offs at once and tries a failed one twice more before giving up, which is what keeps a burst of thirty downloads from losing some of them to the browser.
+
 ## Build it yourself
 
 Rust (stable, MSVC) and Python 3 for the packaging helpers.
@@ -198,10 +209,10 @@ python tools/make_icons.py     # regenerate icon.ico and the extension PNGs
 ## Tests
 
 ```bash
-cargo test                                     # 21 tests
+cargo test                                     # 22 tests
 cargo test -- --ignored --nocapture            # the straggler benchmark
 python tests/smoke.py                          # end to end against the built exe
-node tests/capture_guard.mjs                   # the extension: capture guard and the tab queue
+node tests/capture_guard.mjs                   # the extension: capture guard, hand-off retries, the tab queue
 node tests/scrape.mjs                          # reading links out of pages and encrypted pastes
 node tests/clicker.mjs                         # what gets pressed, and what is left alone
 ```
@@ -229,6 +240,7 @@ Settings and the download list live in `%LOCALAPPDATA%\IDM-lite`. Set `IDMLITE_D
 * `blob:` and `data:` downloads stay with the browser, because another process cannot refetch them.
 * A server without `Accept-Ranges` falls back to one connection and cannot resume.
 * The loopback port checks a token, so a web page cannot queue downloads on your machine.
+* Past 200 captures in one minute the app refuses the rest and the browser keeps them. That is a backstop against a browser replaying its whole download history, not a limit you should meet in use.
 * The extension ID is pinned by the public key in its manifest, which is why setup needs no copy and paste step.
 
 ## About this project
